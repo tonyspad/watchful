@@ -11,17 +11,20 @@ import { parkSkillIdeas } from "../offers/index.js";
 import { claudeProjectsDir } from "../transcript/index.js";
 import { isOff } from "../off/index.js";
 import { readJsonOr, writeAtomic } from "../util/fs.js";
+import { digestWeek } from "../digest/index.js";
+import { saveWeekStats, weekStats } from "../digest/week.js";
+import { DAY_MS, localDay } from "../util/time.js";
 /**
  * What a new user reads once, at their first session: one line per thing Watchful does, each with the command
  * to type or the moment it happens (ADR-0056 item 1). Shown to the user only, so it costs no tokens.
  */
 export const FIRST_RUN_LINE = [
-    "Watchful is on. It reads your Claude sessions on this machine and sends nothing anywhere. What it does:",
-    "- Reviews how you work with Claude. Type /watchful:review week for your last 7 days, or /watchful:review for the session you are in.",
-    "- Turns something you keep repeating into a skill. It offers when it sees one, or type /watchful:skill right after the work.",
-    "- Keeps sessions from growing costly. When one gets large, Claude suggests a handoff note or a /compact line. Nothing to type.",
-    "- Checks your projects for risks, such as keys saved in git or no backup copy. It is part of every week review.",
-    "To pause its notes: /watchful:quiet. To turn it off: /watchful:off.",
+    "Watchful is on. It runs inside Claude Code on this machine and has no server of its own. What it does:",
+    "- Reviews how you work with Claude. Run /watchful:week for your last 7 days, or /watchful:review for the current session.",
+    "- Turns repeated work into skills. It offers when you repeat a routine, or run /watchful:skill right after the work.",
+    "- Keeps sessions affordable. When a session grows large, Claude recommends a handoff note or a /compact instruction. No command is needed.",
+    "- Checks your projects for risks, such as keys committed to git or a project with no backup. This check is part of every week review.",
+    "To pause its notes, run /watchful:quiet. To turn it off, run /watchful:off.",
 ].join("\n");
 /** A scan older than this is refreshed at the next session start. */
 export const RESCAN_MS = 24 * 60 * 60_000;
@@ -62,7 +65,14 @@ export async function sessionStart(home, now = new Date()) {
 export async function scanAndSave(home, days = 30) {
     const result = await scan(claudeProjectsDir(), days);
     const offers = await parkSkillIdeas(home, result.skillCandidates);
+    // The week's counts, for the weekly note: the hook reads them from a file, never from the transcripts.
+    await saveWeek(home).catch(() => undefined);
     return { result, offers, file: await writeScan(result, join(home, "reports")) };
+}
+/** Count the last 7 days across projects and models, with the 7 days before for the change, and save it. */
+export async function saveWeek(home, now = new Date()) {
+    const since = new Date(`${localDay(new Date(now.getTime() - 6 * DAY_MS))}T00:00`).toISOString();
+    await saveWeekStats(home, weekStats(await digestWeek(home, since, undefined, { previous: true }), now));
 }
 /** The first-run job: the backfill. */
 export async function firstRun(home) {

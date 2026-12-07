@@ -20,6 +20,7 @@ import { historyLines } from "./marks.js";
 import { auditFlags } from "../audit/log.js";
 import { riskLines } from "./risk.js";
 import { sharedLines } from "./shared.js";
+import { compareLines, weekStats } from "../digest/week.js";
 import { checkProjects, projectRoots, structureLines } from "./structure.js";
 import { skillSuggestion } from "./suggest.js";
 import { loadReviews, openReview } from "./store.js";
@@ -28,7 +29,7 @@ const FULL_SESSION_TOKENS = 4_000;
 const AT_RANDOM = 4;
 const SESSION_ID = /^[0-9a-f]{6,}(-[0-9a-f]+)*$/i;
 /**
- * Read what was typed after `/watchful:review`. "week" anywhere asks for the week; a word that looks like a
+ * Read what was typed after `/watchful:review`. "week" anywhere asks for the week (`/watchful:week` sends it first); a word that looks like a
  * session id (6 or more hex characters) names a session; with neither, it is the session the command ran in.
  * The words left over are the user's question for the reviewer.
  */
@@ -36,8 +37,12 @@ export function reviewScope(asked) {
     const words = asked.trim().split(/\s+/).filter(Boolean);
     const rest = (drop) => words.filter((w) => w !== drop).join(" ");
     const week = words.find((w) => /^(week|weekly)$/i.test(w));
-    if (week)
-        return { kind: "week", focus: rest(week) };
+    if (week) {
+        // "short" right after it asks for the week's short view alone, with no session in full (ADR-0058 item 2).
+        const short = /^short$/i.test(words[words.indexOf(week) + 1] ?? "");
+        const focus = words.filter((w, i) => w !== week && !(short && i === words.indexOf(week) + 1)).join(" ");
+        return { kind: "week", focus, ...(short ? { short } : {}) };
+    }
     const id = words.find((w) => SESSION_ID.test(w));
     return id ? { kind: "session", id, focus: rest(id) } : { kind: "session", focus: words.join(" ") };
 }
@@ -71,7 +76,7 @@ function notEnough(sessions, day) {
     const seen = sessions === 1 ? "there is 1" : `there are ${sessions}`;
     return [
         `Watchful has not seen enough to review your week yet. A week review needs ${MIN_WEEK_SESSIONS} sessions you typed in, and ${seen} since ${day}.`,
-        `Next: keep working with Claude, then type /watchful:review week again in a few days. ${ONE_SESSION}`,
+        `Next: keep working with Claude, then type /watchful:week again in a few days. ${ONE_SESSION}`,
     ].join("\n");
 }
 /** What the user typed in a session, leaving out Watchful's own commands: a review asked for in an empty session has nothing to read. */
@@ -120,13 +125,13 @@ async function followUp(home, weekStart, now, week, files) {
     const gone = kept.filter((k) => !k.words).map((k) => k.offer);
     return { lines: [[head, ...lines].join("\n")], fixes: safety.fixes, derisk: safety.lines.length > 0, gone };
 }
-async function weekInput(home, now, random, files) {
+async function weekInput(home, now, random, files, short = false) {
     const day = localDay(new Date(now.getTime() - 6 * DAY_MS));
     const weekStart = new Date(`${day}T00:00`);
-    const week = await digestWeek(home, weekStart.toISOString(), files);
+    const week = await digestWeek(home, weekStart.toISOString(), files, { previous: true });
     if (week.sessions.length < MIN_WEEK_SESSIONS)
         throw new NoReview(notEnough(week.sessions.length, day));
-    const full = sample(week.sessions, random);
+    const full = short ? [] : sample(week.sessions, random);
     const opening = await followUp(home, weekStart.getTime(), now, week.sessions, files);
     const numbers = {
         since: day,
@@ -135,7 +140,8 @@ async function weekInput(home, now, random, files) {
         compacted: week.sessions.filter((d) => d.compactions > 0).length,
         scored: full.map(({ d }) => d.sessionId),
     };
-    const lines = [`Scope: the week since ${day}`, ...opening.lines, renderWeek(week)];
+    const scope = short ? `Scope: the week since ${day} (a short review: no session is shown in full, so score from the week's view alone)` : `Scope: the week since ${day}`;
+    const lines = [scope, ...opening.lines, ...compareLines(weekStats(week, now)), renderWeek(week)];
     const extra = { fixes: opening.fixes, derisk: opening.derisk, gone: opening.gone };
     if (!full.length)
         return { lines, numbers, ...extra };
@@ -147,9 +153,9 @@ async function weekInput(home, now, random, files) {
 async function sessionInput(home, scope, current, files) {
     const id = scope.id ?? current;
     if (!id)
-        throw new NoReview("No session to review. Next: type /watchful:review inside a session, or /watchful:review week for your last 7 days.");
+        throw new NoReview("No session to review. Next: type /watchful:review inside a session, or /watchful:week for your last 7 days.");
     const d = await digestSession(home, id, files).catch((e) => {
-        throw new NoReview(`${e.message} Next: type /watchful:review with nothing after it to review the session you are in, or /watchful:review week for your last 7 days.`);
+        throw new NoReview(`${e.message} Next: type /watchful:review with nothing after it to review the session you are in, or /watchful:week for your last 7 days.`);
     });
     if (!scope.id && !ownWork(d)) {
         throw new NoReview("Nothing has been asked of Claude in this session yet, so there is nothing to review.\nNext: work with Claude here first, then type /watchful:review. For your last 7 days, type /watchful:review week.");
@@ -170,7 +176,7 @@ async function sessionInput(home, scope, current, files) {
  */
 export async function reviewInput(home, asked, currentSession, now = new Date(), files, random = Math.random) {
     const scope = reviewScope(asked);
-    const built = scope.kind === "week" ? await weekInput(home, now, random, files) : await sessionInput(home, scope, currentSession, files);
+    const built = scope.kind === "week" ? await weekInput(home, now, random, files, scope.short) : await sessionInput(home, scope, currentSession, files);
     const focus = scope.focus ? [`The user asked: ${scope.focus}`] : [];
     const history = await historyLines(home, scope.kind, built.derisk ? [DERISK_ASK] : []);
     if (currentSession) {

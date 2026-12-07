@@ -1,8 +1,8 @@
 {
   "name": "watchful",
-  "description": "Watchful: a local second opinion on your Claude Code sessions.",
+  "description": "Watchful: a coach for how you work with Claude Code.",
   "owner": { "name": "tonyspad" },
   "plugins": [
-    { "name": "watchful", "source": "./plugin", "description": "Reviews your Claude Code sessions on this machine and suggests fixes. Sends nothing anywhere." }
+    { "name": "watchful", "source": "./plugin", "description": "Reviews your Claude Code sessions and suggests improvements. Runs on your machine." }
   ]
 }

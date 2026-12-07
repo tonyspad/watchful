@@ -205,14 +205,22 @@ class Builder {
             return;
         const before = this.outputById.get(id);
         const output = u.output_tokens ?? 0;
+        const model = rec.message?.model;
+        const use = model && model !== "<synthetic>" ? ((this.out.modelUse ??= {})[model] ??= { calls: 0, read: 0, written: 0 }) : undefined;
         if (output > (before ?? 0)) {
             p.outputTokens += output - (before ?? 0);
+            if (use)
+                use.written += output - (before ?? 0);
             this.outputById.set(id, output);
         }
         if (before !== undefined)
             return;
         this.outputById.set(id, output);
         const context = contextOf(u);
+        if (use) {
+            use.calls++;
+            use.read += context;
+        }
         p.modelCalls++;
         if (!p.contextStart)
             p.contextStart = context;
@@ -374,17 +382,26 @@ export async function digestSession(home, id, files) {
     return d;
 }
 /** Every session active at or after `since` that the user typed in, outside Watchful's own folders. */
-export async function digestWeek(home, since, files) {
+export async function digestWeek(home, since, files, opts = {}) {
     const t0 = Date.parse(since);
+    const before = t0 - 7 * 86_400_000;
     const c = await corpus(files);
     const flags = await flagsBySession(home);
     const out = { since, sessions: [], leftOut: { notInteractive: 0, nothingTyped: 0 } };
+    if (opts.previous)
+        out.previous = [];
     for (const f of c.mains) {
-        if (f.mtimeMs < t0)
+        if (f.mtimeMs < (opts.previous ? before : t0))
             continue;
         const d = await digestFile(f, c.subagents.get(f.sessionId));
-        if (!d.end || Date.parse(d.end) < t0 || d.cwd?.startsWith(home))
+        if (!d.end || d.cwd?.startsWith(home))
             continue;
+        if (Date.parse(d.end) < t0) {
+            const typed = d.interactive && d.prompts.some((p) => p.kind !== "event" && p.modelCalls);
+            if (out.previous && typed && Date.parse(d.end) >= before)
+                out.previous.push(d);
+            continue;
+        }
         if (!d.interactive)
             out.leftOut.notInteractive++;
         else if (!d.prompts.some((p) => p.kind !== "event" && p.modelCalls))

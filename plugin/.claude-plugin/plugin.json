@@ -2,7 +2,7 @@
   "name": "watchful",
   "version": "0.1.0",
   "displayName": "Watchful",
-  "description": "Reviews your Claude Code sessions on this machine and suggests fixes for skills, token spend, tests, and memory. Sends nothing anywhere.",
+  "description": "Helps you get better at building with Claude Code: reviews your sessions, turns repeated work into skills, and keeps token spend down. Runs on your machine.",
   "license": "MIT",
   "author": { "name": "tonyspad" },
   "keywords": ["review", "skills", "tokens", "memory"]

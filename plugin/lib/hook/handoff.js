@@ -79,6 +79,11 @@ export function writesHandoff(tool, input) {
         return typeof input.file_path === "string" && isHandoffFile(input.file_path);
     return tool === "Bash" && typeof input.command === "string" && SHELL_WRITE.test(input.command);
 }
+const kTokens = (n) => (n >= 1_000_000 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1000)}k`);
+/** The line the user is shown directly when the recommendation fires (ADR-0058 item 1). */
+export function handoffMessage(s, baseline) {
+    return `Watchful: this session re-sends about ${kTokens(s.lastContext ?? 0)} tokens on every call; a fresh session starts near ${kTokens(baseline)}. Claude will suggest a handoff note or a /compact line.`;
+}
 /**
  * The note added to Claude's context. Short: it is paid for on every later call. Two branches (ADR-0052 item 3):
  * a new task gets the handoff recommendation at the top of the reply, a task under way gets a `/compact` line

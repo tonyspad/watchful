@@ -23,6 +23,7 @@ import { loadReviews, saveReports } from "./review/store.js";
 import { reviewPage } from "./review/page.js";
 import { renderReviewPage } from "./review/render.js";
 import { answerOffer, askSkill, listOffers, park, renderOffers } from "./offers/index.js";
+import { setReview } from "./review/offer.js";
 import { addPair, answerPick, PAIR_SEPARATOR, startPick } from "./offers/pick.js";
 import { offMessage, turnOff, turnOn } from "./off/index.js";
 import { dayFlag, flagValue, intFlag } from "./util/args.js";
@@ -66,7 +67,7 @@ async function cmdUndo(id) {
     const head = id ? `No saved fix has the id ${id}.` : "Which one? Run /watchful:undo <id>.";
     if (saved.length)
         return `${head}\n${saved.join("\n")}`;
-    return "There is no saved fix to undo. Watchful saves one when you say yes to a rule or a fix in a review. To get a review: /watchful:review week";
+    return "There is no saved fix to undo. Watchful saves one when you say yes to a rule or a fix in a review. To get a review: /watchful:week";
 }
 /**
  * `/watchful:feedback <text>`: save it as one note. The skill sends the text on stdin through a quoted heredoc,
@@ -120,8 +121,14 @@ async function cmdHookRun() {
     const input = await readStdin();
     try {
         const r = await runHook(input, watchfulHome(), launcher());
+        // The same shape session start uses: a line for the user, and a note for Claude (ADR-0058 item 1).
+        const out = {};
+        if (r.message)
+            out.systemMessage = r.message;
         if (r.context)
-            process.stdout.write(`${r.context}\n`);
+            out.hookSpecificOutput = { hookEventName: "UserPromptSubmit", additionalContext: r.context };
+        if (Object.keys(out).length)
+            process.stdout.write(`${JSON.stringify(out)}\n`);
     }
     catch {
         /* never block the agent */
@@ -170,7 +177,13 @@ async function cmdReviewSave(args) {
 async function cmdReviewInput(args) {
     const home = watchfulHome();
     try {
-        const asked = process.stdin.isTTY ? "" : await readStdin();
+        const typed = process.stdin.isTTY ? "" : await readStdin();
+        // `/watchful:week` is the review with "week" in front. A setting word alone saves the setting and reviews nothing.
+        const week = args.includes("--week");
+        const setting = week ? await weekSetting(home, typed) : undefined;
+        if (setting)
+            return `${setting}\n\nThere is nothing to review. Reply with the line above exactly as written, and nothing else.`;
+        const asked = week ? `week ${typed}` : typed;
         await saveReports(home).catch(() => undefined);
         const text = await reviewInput(home, asked, flagValue(args, "--session"));
         await logFeedback(home, { kind: "review" });
@@ -180,6 +193,18 @@ async function cmdReviewInput(args) {
         const said = e instanceof NoReview ? e.message : `Watchful could not build the review: ${e.message}\nNext: try /watchful:review again. If it keeps failing, type /watchful:feedback and say what you saw.`;
         return `${said}\n\nThere is nothing to review. Reply with the lines above exactly as written, and nothing else.`;
     }
+}
+/**
+ * The week review's setting, from the words after `/watchful:week` or `watchful week`: `off`, `ask`, or
+ * `always` with an optional `short` or `full`. Undefined when the words are anything else.
+ */
+async function weekSetting(home, typed) {
+    const words = typed.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const mode = words.find((w) => w === "off" || w === "ask" || w === "always");
+    const size = words.find((w) => w === "short" || w === "full");
+    if (!mode || words.length > (size ? 2 : 1))
+        return undefined;
+    return setReview(home, mode, mode === "always" ? size : undefined);
 }
 /** The launcher as Claude's shell must call it, so the command matches what the mark skill pre-approves. */
 function launcher() {
@@ -355,6 +380,9 @@ try {
         }
         case "digest":
             console.log(await cmdDigest(rest));
+            break;
+        case "week":
+            console.log((await weekSetting(watchfulHome(), rest.join(" "))) ?? "usage: watchful week off | ask | always [short]");
             break;
         case "review-input":
             console.log(await cmdReviewInput(rest));

@@ -18,6 +18,7 @@ import { join, resolve } from "node:path";
 import { coveringSkill, installedSkills, matchesIdea, RECENT_DAYS, withoutPaths } from "../routines/index.js";
 import { readDirJson, readJsonOr, writeAtomic } from "../util/fs.js";
 import { HOME_PROJECT, repoName } from "../util/repo.js";
+import { plural } from "../util/text.js";
 import { DAY_MS, localDay } from "../util/time.js";
 /** A parked offer that no moment has surfaced is shown after this long, at the next prompt in its project. */
 export const DEADLINE_MS = 7 * DAY_MS;
@@ -28,6 +29,8 @@ const SKILL_MAX_SHOWN = 3;
 /** A showing of a skill offer with no saved answer after this long is saved as no reply (ADR-0053 item 3). */
 export const NO_REPLY_MS = DAY_MS;
 const NO_REPLY = "no reply";
+/** The week review's setting. An offer the old stop rule ended reads as off. */
+export const modeOf = (o) => o?.mode ?? (o?.status === "refused" ? "off" : "ask");
 /** The id of the week review's offer, and how many showings in a row with no review after end it (ADR-0051). */
 export const REVIEW_OFFER = "week-review";
 export const REVIEW_STOP_AFTER = 3;
@@ -210,7 +213,7 @@ function reasonToShow(o, now, momentId) {
     const last = o.shown[o.shown.length - 1];
     // The week review's offer is shown whenever `reviewMoment` says it is due, until it is stopped.
     if (o.review)
-        return isOpen(o) && o.id === momentId ? "deadline" : undefined;
+        return o.id === momentId ? "deadline" : undefined;
     if (o.skill) {
         // A skill offer has no deadline: it is shown only when the routine starts, at most three times, a week
         // apart (a week after a "later" too).
@@ -255,24 +258,27 @@ export async function takeOffer(home, cwd, sessionId, momentId, now = new Date()
         catch {
             continue;
         }
-        o.shown.push({ at: now.toISOString(), sessionId, reason, ...(o.skill ? { project: here } : {}) });
+        // With the week review off, its weekly note carries the numbers and offers nothing (ADR-0058 item 2).
+        const numbersOnly = o.review && modeOf(o) === "off" ? { numbersOnly: true } : {};
+        o.shown.push({ at: now.toISOString(), sessionId, reason, ...(o.skill ? { project: here } : {}), ...numbersOnly });
         o.status = "offered";
         await save(home, o);
         return o;
     }
     return undefined;
 }
-/** What Claude is told. `bin` is the launcher as Claude's shell must call it. */
-export function offerContext(o, bin) {
-    if (o.review) {
-        return [
-            `Watchful: ${o.why}`,
-            'Do the user\'s request first. Then, as its own short paragraph that starts with "Watchful:", offer in two lines:',
-            "a review of how their last 7 days of work with Claude went, about 50k plan tokens. Yes or no?",
-            "On yes, load the skill watchful:review with the argument: week. If it will not load, ask them to type /watchful:review week",
-            `On no, run: ${bin} offer answer ${o.id} no`,
-        ].join("\n");
+/**
+ * The line the hook shows the user itself, at no token cost (ADR-0058 item 1). The week review's note is built
+ * in `review/offer.ts`, from the week's numbers.
+ */
+export function offerMessage(o) {
+    if (o.skill) {
+        return `Watchful: you have started a routine in ${plural(o.skill.sessions, "session")} and it has no skill (e.g. "${o.skill.example.slice(0, 40)}"). Claude will offer one after this reply.`;
     }
+    return `Watchful: a change you approved for this project on ${localDay(new Date(o.approvedAt))} is waiting. Claude will ask about it after this reply.`;
+}
+/** What Claude is told. `bin` is the launcher as Claude's shell must call it. The week review's note is in `review/offer.ts`. */
+export function offerContext(o, bin) {
     if (o.skill) {
         const k = o.skill;
         const where = k.scope === "user" ? "every project (~/.claude/skills/)" : "this project (.claude/skills/)";
@@ -320,7 +326,7 @@ export async function answerOffer(home, id, reply, note, now = new Date()) {
         await save(home, o);
         if (reply === "yes")
             return "Saved: yes. Run the week review now.";
-        return `Saved: ${reply}. Offered again in 7 days at the earliest; ${REVIEW_STOP_AFTER} offers in a row with no review end it.`;
+        return `Saved: ${reply}. Offered again in 7 days at the earliest; ${REVIEW_STOP_AFTER} offers in a row with no review turn it off. To turn it off now: /watchful:week off`;
     }
     o.answer = { at: now.toISOString(), reply, ...(note ? { note } : {}) };
     switch (reply) {
@@ -354,8 +360,12 @@ export async function answerOffer(home, id, reply, note, now = new Date()) {
 function stateOf(o) {
     const day = (iso) => localDay(new Date(iso));
     const shown = o.shown.length ? `shown ${o.shown.map((s) => day(s.at)).join(" and ")}` : "not shown yet";
-    if (o.review && isOpen(o))
-        return `offered at a session's first prompt when 7 days pass with no week review; ${shown}`;
+    if (o.review) {
+        const when = "at a session's first prompt when 7 days pass with no week review";
+        if (modeOf(o) === "off")
+            return `off${o.answer?.note ? ` (${o.answer.note})` : ""}; the week's numbers still show ${when}; ${shown}`;
+        return `${modeOf(o) === "always" ? "runs" : "offered"} ${when}; ${shown}`;
+    }
     switch (o.status) {
         case "parked":
             if (o.skill)

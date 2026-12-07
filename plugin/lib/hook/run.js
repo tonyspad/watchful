@@ -2,8 +2,9 @@
  * Live hook handler for Claude Code PostToolUse, Stop, and UserPromptSubmit events (Stage 1).
  * Reads the hook JSON from stdin, folds the transcript tail into session state, evaluates live tripwires, and
  * appends to the audit log. Nothing here interrupts the user: banners were removed by ADR-0041. PostToolUse and Stop are registered
- * async with a 2 second timeout. UserPromptSubmit is synchronous so its output (the handoff recommendation,
- * ./handoff.ts) reaches Claude. Every failure path exits 0.
+ * async with a 2 second timeout. UserPromptSubmit is synchronous so its output reaches the user and Claude: a
+ * line Claude Code shows the user itself, and a note for Claude when Claude has something to do (ADR-0058 item 1).
+ * Every failure path exits 0.
  */
 import { join } from "node:path";
 import { analyzeCommand, findSecrets, maxSeverity, segmentFor } from "../analysis/command.js";
@@ -12,11 +13,12 @@ import { salientInput, toolKey } from "../model/session.js";
 import { CARRY, DEFAULT_THRESHOLDS } from "./thresholds.js";
 import { advance, loadState, saveState } from "./state.js";
 import { isQuiet } from "../quiet/index.js";
-import { addBaselineSample, baselineTokens, handoffPath, hasHandoffSkill, loadBaseline, recommendation, shouldRecommend } from "./handoff.js";
+import { addBaselineSample, baselineTokens, handoffMessage, handoffPath, hasHandoffSkill, loadBaseline, recommendation, shouldRecommend } from "./handoff.js";
 import { errorLine } from "../fixes/filemap.js";
 import { isOff } from "../off/index.js";
-import { momentFor, offerContext, skillMoment, takeOffer } from "../offers/index.js";
-import { reviewMoment } from "../review/offer.js";
+import { momentFor, offerContext, offerMessage, skillMoment, takeOffer } from "../offers/index.js";
+import { reviewMoment, weeklyNote } from "../review/offer.js";
+import { readWeekStats } from "../digest/week.js";
 const MISSING_RE = /ENOENT|No such file or directory|does not exist|command not found|cannot find the path/i;
 function responseText(r) {
     if (typeof r === "string")
@@ -93,10 +95,10 @@ export function evaluate(input, s) {
 async function promptNote(input, s, home, bin, audit) {
     const baseline = baselineTokens(await loadBaseline(home));
     if (shouldRecommend(s, baseline)) {
-        const note = recommendation(s, baseline, handoffPath(home, input.cwd), hasHandoffSkill());
+        const context = recommendation(s, baseline, handoffPath(home, input.cwd), hasHandoffSkill());
         s.handoffNudge = { ts: new Date().toISOString(), context: s.lastContext ?? 0 };
         await audit.append("handoff-recommended", { sessionId: input.session_id, cwd: input.cwd, context: s.lastContext, baseline });
-        return note;
+        return { message: handoffMessage(s, baseline), context };
     }
     // A prompt that starts a routine with no skill is the moment for its skill offer (ADR-0044 item 3).
     // A session's first prompt is the moment for the week review's offer; a slash command is not (ADR-0051 item 2).
@@ -105,10 +107,13 @@ async function promptNote(input, s, home, bin, audit) {
     const moment = s.offerDue ?? routine ?? (first ? await reviewMoment(home) : undefined);
     const offer = await takeOffer(home, input.cwd, input.session_id, moment);
     if (!offer)
-        return undefined;
+        return {};
     s.offerDue = undefined;
     await audit.append("offer-shown", { sessionId: input.session_id, cwd: input.cwd, offer: offer.id, reason: offer.shown[offer.shown.length - 1].reason });
-    return offerContext(offer, bin);
+    if (!offer.review)
+        return { message: offerMessage(offer), context: offerContext(offer, bin) };
+    const note = weeklyNote(offer, await readWeekStats(home), bin);
+    return { message: note.message, context: note.context };
 }
 /** Write each flag to the audit log and remember it on the session, so a repeat is marked as one. */
 async function recordFlags(flags, input, s, audit) {
@@ -149,9 +154,9 @@ export async function runHook(raw, home, bin = "watchful") {
     if (input.hook_event_name === "UserPromptSubmit") {
         // `/watchful:quiet` pauses the in-chat notes (ADR-0035 item 5).
         const hushed = await isQuiet(home, input.session_id);
-        const context = hushed ? undefined : await promptNote(input, s, home, bin, audit);
+        const note = hushed ? {} : await promptNote(input, s, home, bin, audit);
         await saveState(home, s);
-        return { flags: [], notified: 0, context };
+        return { flags: [], notified: 0, ...note };
     }
     if (input.hook_event_name === "Stop") {
         await audit.append("session-stop", { sessionId: input.session_id, turns: s.turns, maxContext: s.maxContext, sumCacheRead: s.sumCacheRead, flags: s.nudges.length, oversized: s.oversized ?? 0 });

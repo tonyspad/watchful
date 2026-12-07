@@ -110,6 +110,12 @@ goes in Recommendations. Last week's habit always gets a `Last week's habit:` bu
 "Keep, change or drop?". They are counts for the user to judge: do not say a habit, a rule or a skill caused a
 change.
 
+A week's data may also compare it (ADR-0058): a line per project (sessions, tokens, sessions past 200k), an
+"Open at once" line, and a line per model. When the week spans more than one project, name the project a habit,
+a fix or a number belongs to. The model lines are counts: you may state them, with the week before when it is
+given, and you never say which model the user should use. When the Scope line says the review is short, no
+session is shown in full: score from the week's view alone, and say "0 scored in full" in the opening line.
+
 ## The number to watch
 
 Watchful follows each habit and each rule by one number it can count in every session, and shows it before
