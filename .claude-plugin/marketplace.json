@@ -1,0 +1,8 @@
+{
+  "name": "watchful",
+  "description": "Watchful: a local second opinion on your Claude Code sessions.",
+  "owner": { "name": "tonyspad" },
+  "plugins": [
+    { "name": "watchful", "source": "./plugin", "description": "Reviews your Claude Code sessions on this machine and suggests fixes. Sends nothing anywhere." }
+  ]
+}

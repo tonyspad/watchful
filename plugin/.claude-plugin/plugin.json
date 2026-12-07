@@ -1,0 +1,9 @@
+{
+  "name": "watchful",
+  "version": "0.1.0",
+  "displayName": "Watchful",
+  "description": "Reviews your Claude Code sessions on this machine and suggests fixes for skills, token spend, tests, and memory. Sends nothing anywhere.",
+  "license": "MIT",
+  "author": { "name": "tonyspad" },
+  "keywords": ["review", "skills", "tokens", "memory"]
+}

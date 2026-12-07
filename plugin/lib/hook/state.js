@@ -1,0 +1,156 @@
+/**
+ * Per-session incremental state for the live hook. Small JSON under ~/.watchful/state/.
+ * Updated from the transcript tail on every hook call, so each call is O(new records).
+ */
+import { open, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { contentBlocks, parseRecord } from "../transcript/index.js";
+import { writeAtomic } from "../util/fs.js";
+import { contextOf, toolKey } from "../model/session.js";
+function stateDir(home) {
+    return join(home, "state");
+}
+export async function loadState(home, sessionId, transcriptPath) {
+    const p = join(stateDir(home), `${sessionId}.json`);
+    try {
+        const s = JSON.parse(await readFile(p, "utf8"));
+        if (s.transcriptPath === transcriptPath)
+            return s;
+    }
+    catch {
+        /* fresh */
+    }
+    return { sessionId, transcriptPath, offset: 0, turns: 0, lastCacheRead: 0, maxContext: 0, sumCacheRead: 0, calls: {}, nudges: [], notifiedCarry: false, updatedAt: new Date().toISOString() };
+}
+export async function saveState(home, s) {
+    s.updatedAt = new Date().toISOString();
+    await writeAtomic(join(stateDir(home), `${s.sessionId}.json`), JSON.stringify(s));
+}
+/** Bytes read per step, so a first call on a long transcript stays bounded in memory. */
+const CHUNK = 8 * 1024 * 1024;
+/** Pending tool ids kept at most; a result normally follows its call within a few records. */
+const MAX_PENDING = 200;
+/**
+ * Read complete records appended since the last offset and fold them into the state. A last line without its
+ * newline is still being written, so the offset stops before it and the next call reads it whole.
+ */
+export async function advance(s) {
+    let fh;
+    try {
+        fh = await open(s.transcriptPath, "r");
+    }
+    catch {
+        return 0;
+    }
+    let consumed = 0;
+    try {
+        const size = (await fh.stat()).size;
+        let pos = s.offset;
+        let carry = Buffer.alloc(0);
+        while (pos < size) {
+            const chunk = Buffer.alloc(Math.min(CHUNK, size - pos));
+            const { bytesRead } = await fh.read(chunk, 0, chunk.length, pos);
+            if (!bytesRead)
+                break;
+            pos += bytesRead;
+            const buf = carry.length ? Buffer.concat([carry, chunk.subarray(0, bytesRead)]) : chunk.subarray(0, bytesRead);
+            const end = buf.lastIndexOf(0x0a);
+            if (end < 0) {
+                carry = buf;
+                continue;
+            }
+            consumed += foldLines(s, buf.subarray(0, end).toString("utf8"));
+            carry = buf.subarray(end + 1);
+            s.offset = pos - carry.length;
+        }
+    }
+    finally {
+        await fh.close();
+    }
+    return consumed;
+}
+function foldLines(s, text) {
+    let n = 0;
+    for (const line of text.split("\n")) {
+        const rec = parseRecord(line);
+        if (!rec)
+            continue;
+        n++;
+        fold(s, rec);
+    }
+    return n;
+}
+/** A request the user typed: not meta, and not a wrapped record such as <bash-input> or <command-name>. */
+function typedByUser(rec, blocks) {
+    if (rec.isMeta)
+        return false;
+    const text = blocks.find((b) => b.type === "text");
+    return Boolean(text?.text?.trim()) && !text.text.trimStart().startsWith("<");
+}
+function fold(s, rec) {
+    const pending = (s.pending ??= {});
+    if (rec.type === "assistant") {
+        s.turns++;
+        if (rec.message?.model)
+            s.model = rec.message.model;
+        const u = rec.message?.usage;
+        if (u) {
+            const ctx = contextOf(u);
+            s.lastCacheRead = u.cache_read_input_tokens ?? 0;
+            s.lastContext = ctx;
+            const id = rec.message?.id;
+            // One message is split into several records that repeat its usage: count it once.
+            if (id !== s.lastMessageId) {
+                s.lastMessageId = id;
+                s.apiCalls = (s.apiCalls ?? 0) + 1;
+                if (s.apiCalls === 10)
+                    s.contextAt10 = ctx;
+                s.sumCacheRead += u.cache_read_input_tokens ?? 0;
+            }
+            if (ctx > s.maxContext)
+                s.maxContext = ctx;
+        }
+        for (const b of contentBlocks(rec)) {
+            if (b.type !== "tool_use")
+                continue;
+            const tu = b;
+            const input = (tu.input && typeof tu.input === "object" ? tu.input : {});
+            const key = toolKey(tu.name, input);
+            pending[tu.id] = key;
+            const ids = Object.keys(pending);
+            if (ids.length > MAX_PENDING)
+                delete pending[ids[0]];
+            const c = (s.calls[key] ??= { n: 0, errors: 0, resultBytes: 0 });
+            c.n++;
+            c.lastTs = rec.timestamp;
+        }
+    }
+    else if (rec.type === "user") {
+        const blocks = contentBlocks(rec);
+        let sawResult = false;
+        for (const b of blocks) {
+            if (b.type !== "tool_result")
+                continue;
+            sawResult = true;
+            const tr = b;
+            const key = pending[tr.tool_use_id];
+            if (!key)
+                continue;
+            delete pending[tr.tool_use_id];
+            const c = (s.calls[key] ??= { n: 0, errors: 0, resultBytes: 0 });
+            if (tr.is_error)
+                c.errors++;
+            const text = typeof tr.content === "string" ? tr.content : JSON.stringify(tr.content ?? "");
+            c.resultBytes += Buffer.byteLength(text, "utf8");
+        }
+        if (!sawResult && rec.timestamp) {
+            s.lastUserMessageTs = rec.timestamp;
+            if (typedByUser(rec, blocks))
+                s.userMessages = (s.userMessages ?? 0) + 1;
+        }
+    }
+    else if (rec.type === "system" && rec.subtype === "compact_boundary") {
+        // The context just fell, so the next note is due at the ratio again, not at 1.5 times the old size.
+        s.handoffNudge = undefined;
+    }
+}

@@ -1,0 +1,21 @@
+#!/bin/sh
+# Watchful's CLI for Claude's shell, hooks, and skills (ADR-0035 item 2). Runs lib/cli.js with Node 20 or later.
+# A hook must never block Claude, so with no Node, hook-run exits 0 silently, session-start tells the user once a
+# day (the only way they would learn Watchful is not running), and anything else prints one line.
+root="$(cd "$(dirname "$0")/.." && pwd)"
+for n in "$(command -v node 2>/dev/null)" /opt/homebrew/bin/node /usr/local/bin/node; do
+  if [ -n "$n" ] && [ -x "$n" ]; then exec "$n" "$root/lib/cli.js" "$@"; fi
+done
+need="Watchful needs Node.js 20 or later, and none was found. Install it from https://nodejs.org, then start a new session."
+case "$1" in
+  hook-run) exit 0 ;;
+  session-start)
+    home="${WATCHFUL_HOME:-$HOME/.watchful}"
+    today="$(date +%F)"
+    [ "$(cat "$home/no-node" 2>/dev/null)" = "$today" ] && exit 0
+    mkdir -p "$home" && echo "$today" > "$home/no-node"
+    printf '{"systemMessage": "%s"}\n' "$need"
+    exit 0 ;;
+esac
+echo "$need" >&2
+exit 1

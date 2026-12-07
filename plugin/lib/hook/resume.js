@@ -1,0 +1,103 @@
+/**
+ * Resume from a handoff note. A note is only useful if the next session reads it, and pasting its path by hand
+ * is the step that gets skipped. When a session starts, Watchful looks for a handoff note written for this
+ * folder and, if there is one, tells Claude where it is and tells the user to say go. After /clear the note must
+ * be under 30 minutes old; a new session (the next morning) accepts one under 24 hours old. Claude cannot start
+ * on its own, so the user still types one word.
+ *
+ * Three places are checked, the same three a note can land in: the project's .scratch folder and
+ * ~/.watchful/handoffs (./handoff.ts, handoffPath), and the project's Claude memory folder, where a handoff
+ * skill keeps its resume point. The newest file wins. With no fresh note nothing is added, so an ordinary
+ * /clear or new session costs no tokens.
+ */
+import { readdir, readFile, stat } from "node:fs/promises";
+import { basename, join } from "node:path";
+import { claudeProjectsDir } from "../transcript/index.js";
+import { isOff } from "../off/index.js";
+import { isHandoffFile } from "./handoff.js";
+/** A note older than this belongs to earlier work, and a /clear after it is an ordinary one. */
+export const RESUME_WINDOW_MS = 30 * 60_000;
+/** A new session reaches back further: the note may have been written the evening before. */
+export const START_WINDOW_MS = 24 * 60 * 60_000;
+/** The marker a handoff skill puts at the top of its resume file. */
+const RESUME_MARK = /RESUME POINT/;
+/** Files in `dir` whose name passes `keep` and that changed inside the window. A missing folder is empty. */
+async function freshFiles(dir, keep, since) {
+    const names = await readdir(dir).catch(() => []);
+    const out = [];
+    for (const name of names.filter(keep)) {
+        const path = join(dir, name);
+        const s = await stat(path).catch(() => null);
+        if (s?.isFile() && s.mtimeMs >= since)
+            out.push({ path, mtimeMs: s.mtimeMs });
+    }
+    return out;
+}
+/** The project's Claude memory folder: Claude Code names it after the path, every other character a dash. */
+export const memoryDir = (cwd, projects = claudeProjectsDir()) => join(projects, cwd.replace(/[^A-Za-z0-9]/g, "-"), "memory");
+/** Memory files that carry a resume point. The index is skipped: it only points at them. */
+async function freshResumePoints(dir, since) {
+    const files = await freshFiles(dir, (n) => n.endsWith(".md") && n !== "MEMORY.md", since);
+    const out = [];
+    for (const f of files) {
+        const text = await readFile(f.path, "utf8").catch(() => "");
+        if (RESUME_MARK.test(text))
+            out.push(f);
+    }
+    return out;
+}
+/** The newest handoff note for this folder written inside the window, if any. */
+export async function findResumeNote(home, cwd, now = new Date(), projects, windowMs = RESUME_WINDOW_MS) {
+    const since = now.getTime() - windowMs;
+    const project = `${basename(cwd)}-`;
+    const found = [
+        ...(await freshFiles(join(cwd, ".scratch"), isHandoffFile, since)),
+        ...(await freshFiles(join(home, "handoffs"), (n) => n.startsWith(project) && n.endsWith(".md"), since)),
+        ...(await freshResumePoints(memoryDir(cwd, projects), since)),
+    ];
+    // A file dated after now is a clock problem, not a fresh note.
+    const fresh = found.filter((f) => f.mtimeMs <= now.getTime() + 60_000);
+    return fresh.sort((a, b) => b.mtimeMs - a.mtimeMs)[0] ?? null;
+}
+/** "12 minutes ago", "9 hours ago": how old the note is, in the unit a person would use. */
+const age = (note, now) => {
+    const minutes = Math.max(1, Math.round((now.getTime() - note.mtimeMs) / 60_000));
+    if (minutes < 60)
+        return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
+    const hours = Math.round(minutes / 60);
+    return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+};
+/**
+ * The line added to Claude's context. Kept short: it is paid for on every later call. The recap comes before
+ * the work because the user may have lost the thread since the note was written. `written` says when, in words:
+ * "just before this /clear" or "9 hours ago".
+ */
+const resumeContext = (note, written = "just before this /clear") => `Watchful: a handoff note for this folder was written ${written}: ${note.path}. ` +
+    `When the user says go (or asks to resume), read it, open your reply with a short plain recap for the user ` +
+    `(what the bigger effort is and why, what was just finished, where this sits in the backlog), ` +
+    `then continue from its Next section. If they ask for something else, ignore this line.`;
+/** The line the user sees. A new session says how old the note is, since it may be from the day before. */
+const resumeMessage = (note, written) => written
+    ? `Watchful: found a handoff note from ${written} (${basename(note.path)}). Say go to pick it up.`
+    : `Watchful: found your handoff note ${basename(note.path)}. Say go to pick it up.`;
+/**
+ * What a session start adds: nothing unless a fresh note exists, and nothing for a resumed or compacted session,
+ * which already holds its context. Off means nothing (ADR-0029).
+ */
+export async function resumePlan(home, raw, now = new Date(), projects) {
+    let input;
+    try {
+        input = JSON.parse(raw);
+    }
+    catch {
+        return {};
+    }
+    const fresh = input.source === "startup";
+    if ((input.source !== "clear" && !fresh) || !input.cwd || (await isOff(home)))
+        return {};
+    const note = await findResumeNote(home, input.cwd, now, projects, fresh ? START_WINDOW_MS : RESUME_WINDOW_MS);
+    if (!note)
+        return {};
+    const written = fresh ? age(note, now) : undefined;
+    return { message: resumeMessage(note, written), context: resumeContext(note, written) };
+}
