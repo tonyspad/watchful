@@ -11,7 +11,7 @@ import { analyzeCommand } from "../analysis/command.js";
 import { askRulesFor, fileMapFor } from "../fixes/index.js";
 import { isTemporary, missedPath } from "../fixes/filemap.js";
 import { repoRoot } from "../util/repo.js";
-import { clip, plural, pushTo } from "../util/text.js";
+import { clip, plural, pushTo, tilde } from "../util/text.js";
 import { shortDay } from "./changes.js";
 /** A folder appears once this many files were not found in it in the week: 4 a day is ordinary work (ADR-0054 item 2). */
 export const MIN_MISSES = 5;
@@ -90,7 +90,6 @@ function read(f, root, userHome) {
     const gone = deletedOutside(f.evidence, f.cwd ?? root, root, userHome);
     return gone.length ? { kind: "delete", flag: f, what: gone[0] } : undefined;
 }
-const tilde = (p, userHome) => (p.startsWith(`${userHome}/`) ? `~${p.slice(userHome.length)}` : p);
 const LABEL = {
     secret: (n) => `A file that holds keys was read ${plural(n, "time")}.`,
     upload: (n) => `${plural(n, "command")} sent a file to another machine.`,

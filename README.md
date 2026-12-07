@@ -77,7 +77,7 @@ you choose `/watchful:week always`.
 - **Every session:** about 583 tokens (Claude Code's own estimate, from `claude plugin details`).
 - **A session review:** about 14,000 tokens (4 reviews counted: 11,600 to 16,900).
 - **A week review:** about 51,000 tokens (9 reviews counted: 42,800 to 62,700).
-- **A short week review:** about 37,000 tokens. This is an estimate; none has been run and counted yet.
+- **A short week review:** about 34,000 tokens (one run counted).
 - **Everything else** (the notes Watchful shows you, the weekly numbers, the daily scan) runs without a model.
   A note that asks Claude to act adds a few lines to one reply.
 

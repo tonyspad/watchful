@@ -7,6 +7,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { runHook } from "./hook/run.js";
 import { resumePlan } from "./hook/resume.js";
+import { sweepPlan } from "./hook/sweep.js";
 import { firstRun, scanAndSave, sessionStart } from "./firstrun/index.js";
 import { AuditLog } from "./audit/log.js";
 import { watchfulHome } from "./config/index.js";
@@ -100,7 +101,10 @@ async function cmdSessionStart() {
             await spawnDetached(home, plan.job, process.execPath, argv);
         }
         const resume = await resumePlan(home, raw);
-        const message = [plan.message, resume.message].filter(Boolean).join("\n");
+        const sweep = await sweepPlan(home, raw);
+        if (sweep.moved)
+            await new AuditLog(join(home, "audit")).append("handoff-swept", { cwd: sweep.cwd, count: sweep.moved });
+        const message = [plan.message, resume.message, sweep.message].filter(Boolean).join("\n");
         const out = {};
         if (message)
             out.systemMessage = message;

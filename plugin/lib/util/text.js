@@ -15,6 +15,8 @@ export function truncate(s, n) {
 export const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 /** "1 file", "2 files"; pass `many` for an irregular plural. */
 export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** A path under the user's home folder written with "~"; any other path as it is. */
+export const tilde = (p, userHome) => (p.startsWith(`${userHome}/`) ? `~${p.slice(userHome.length)}` : p);
 /** Median; the mean of the middle pair for an even count, NaN for none. */
 export function median(xs) {
     const s = [...xs].sort((p, q) => p - q);

@@ -17,7 +17,7 @@ import { loadReviews } from "./store.js";
  * (42.8k to 62.7k, 2026-12-07). Short: an estimate, the full figure less the 14k of input the 5 sessions in full
  * add (23.6k against 9.8k, counted on one week, 2026-12-07); no short review has been run yet.
  */
-export const REVIEW_COST = { full: "about 51k tokens", short: "about 37k tokens" };
+export const REVIEW_COST = { full: "about 51k tokens", short: "about 34k tokens" };
 export const sizeOf = (o) => o?.size ?? "full";
 /** What followed each showing that offered a review, oldest first. `weeks` is when each week review was asked for. */
 export function outcomes(o, weeks) {
