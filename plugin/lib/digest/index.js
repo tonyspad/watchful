@@ -11,9 +11,15 @@ import { contentBlocks, discoverTranscripts, parseTranscript, } from "../transcr
 import { auditFlags } from "../audit/log.js";
 import { sessionProject } from "../util/repo.js";
 import { pushTo } from "../util/text.js";
+import { DAY_MS } from "../util/time.js";
 import { checkFailure, isCheck, isCommit, isPush } from "./signals.js";
 import { newTrace, traceTool } from "./trace.js";
 import { writesHandoff } from "../hook/handoff.js";
+/**
+ * A session whose context peaked this high counts as heavy. One bar for the week's totals, the weekly note,
+ * and what a review counts.
+ */
+export const HEAVY_CONTEXT = 200_000;
 const INTERRUPT = "[Request interrupted";
 /** Records nobody typed that wake Claude up, by how their text starts. */
 export const PEER_MESSAGE = "(a message from another session)";
@@ -206,7 +212,9 @@ class Builder {
         const before = this.outputById.get(id);
         const output = u.output_tokens ?? 0;
         const model = rec.message?.model;
-        const use = model && model !== "<synthetic>" ? ((this.out.modelUse ??= {})[model] ??= { calls: 0, read: 0, written: 0 }) : undefined;
+        const use = model && model !== "<synthetic>"
+            ? ((this.out.modelUse ??= {})[model] ??= { calls: 0, read: 0, written: 0 })
+            : undefined;
         if (output > (before ?? 0)) {
             p.outputTokens += output - (before ?? 0);
             if (use)
@@ -384,7 +392,7 @@ export async function digestSession(home, id, files) {
 /** Every session active at or after `since` that the user typed in, outside Watchful's own folders. */
 export async function digestWeek(home, since, files, opts = {}) {
     const t0 = Date.parse(since);
-    const before = t0 - 7 * 86_400_000;
+    const before = t0 - 7 * DAY_MS;
     const c = await corpus(files);
     const flags = await flagsBySession(home);
     const out = { since, sessions: [], leftOut: { notInteractive: 0, nothingTyped: 0 } };

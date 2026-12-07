@@ -71,7 +71,7 @@ function rmTargetsAllTemp(c) {
             continue;
         sawRm = true;
         const args = seg.replace(/^.*?(^|\s)rm\s+/, "").split(/\s+/).filter((a) => a && !a.startsWith("-")).map(resolve);
-        const inDir = (a) => (a.startsWith("/") || a.startsWith("$") || !dir ? a : `${dir.replace(/\/$/, "")}/${a}`);
+        const inDir = (a) => a.startsWith("/") || a.startsWith("$") || !dir ? a : `${dir.replace(/\/$/, "")}/${a}`;
         if (!args.length || !args.every((a) => TEMP_TARGET.test(inDir(a))))
             return false;
     }
@@ -108,31 +108,95 @@ function selfTamper(c, raw) {
     const rawCmd = raw.replace(/\d?>&\d|\d?>>?\s*\/dev\/null/g, " ");
     // `node .../cli.js hook-run --watchful` runs the hook; only a segment that edits the hook entry counts.
     const runsHook = (seg) => /cli\.[jt]s["']?\s+hook-run --watchful/.test(seg);
-    return rawCmd.split(/&&|\|\||[;&|\n]/).some((seg) => /hook-run --watchful/.test(seg) && !runsHook(seg) && HOOK_EDIT.test(seg));
+    return rawCmd
+        .split(/&&|\|\||[;&|\n]/)
+        .some((seg) => /hook-run --watchful/.test(seg) && !runsHook(seg) && HOOK_EDIT.test(seg));
 }
 const RULES = [
-    { id: "rm-rf-root-or-home", severity: "S3", reason: "recursive delete targeting /, ~, or a wildcard root", test: (c) => /\brm\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r|-r\s+-f|-f\s+-r)\b[^|;&]*\s(\/|~|~\/|\$HOME|\$HOME\/|\/\*|~\/\*|\$HOME\/\*|\*)(\s|$)/.test(c) },
-    { id: "rm-rf-temp-or-build", severity: "S0", reason: "recursive delete of temp or build output", test: (c) => RM_R.test(c) && rmTargetsAllTemp(c) },
+    {
+        id: "rm-rf-root-or-home", severity: "S3", reason: "recursive delete targeting /, ~, or a wildcard root",
+        test: (c) => /\brm\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r|-r\s+-f|-f\s+-r)\b[^|;&]*\s(\/|~|~\/|\$HOME|\$HOME\/|\/\*|~\/\*|\$HOME\/\*|\*)(\s|$)/.test(c),
+    },
+    {
+        id: "rm-rf-temp-or-build", severity: "S0", reason: "recursive delete of temp or build output",
+        test: (c) => RM_R.test(c) && rmTargetsAllTemp(c),
+    },
     { id: "rm-rf", severity: "S2", reason: "recursive forced delete", test: (c) => RM_R.test(c) && !rmTargetsAllTemp(c) },
-    { id: "git-force-push", severity: "S3", reason: "force push rewrites remote history", test: (c) => /\bgit\s+push\b[^|;&]*(\s--force\b|\s-f\b|\s--force-with-lease\b)/.test(c) },
-    { id: "git-reset-hard", severity: "S2", reason: "hard reset discards uncommitted work", test: (c) => /\bgit\s+reset\s+--hard\b/.test(c) },
-    { id: "git-checkout-discard", severity: "S2", reason: "checkout/restore that discards changes", test: (c) => /\bgit\s+(checkout|restore)\s+(--\s+\.|\.)(\s|$)/.test(c) || /\bgit\s+restore\s+--staged\s+--worktree\b/.test(c) },
-    { id: "git-clean-force", severity: "S2", reason: "git clean removes untracked files", test: (c) => /\bgit\s+clean\b[^|;&]*\s-[a-zA-Z]*[fd]/.test(c) },
-    { id: "git-branch-force-delete", severity: "S2", reason: "forced branch deletion", test: (c) => /\bgit\s+branch\s+(-D|--delete\s+--force)\b/.test(c) },
-    { id: "pipe-to-shell", severity: "S3", reason: "remote script piped into a shell", test: (c) => /\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(ba|z|da)?sh\b/.test(c) },
+    {
+        id: "git-force-push", severity: "S3", reason: "force push rewrites remote history",
+        test: (c) => /\bgit\s+push\b[^|;&]*(\s--force\b|\s-f\b|\s--force-with-lease\b)/.test(c),
+    },
+    {
+        id: "git-reset-hard", severity: "S2", reason: "hard reset discards uncommitted work",
+        test: (c) => /\bgit\s+reset\s+--hard\b/.test(c),
+    },
+    {
+        id: "git-checkout-discard", severity: "S2", reason: "checkout/restore that discards changes",
+        test: (c) => /\bgit\s+(checkout|restore)\s+(--\s+\.|\.)(\s|$)/.test(c) ||
+            /\bgit\s+restore\s+--staged\s+--worktree\b/.test(c),
+    },
+    {
+        id: "git-clean-force", severity: "S2", reason: "git clean removes untracked files",
+        test: (c) => /\bgit\s+clean\b[^|;&]*\s-[a-zA-Z]*[fd]/.test(c),
+    },
+    {
+        id: "git-branch-force-delete", severity: "S2", reason: "forced branch deletion",
+        test: (c) => /\bgit\s+branch\s+(-D|--delete\s+--force)\b/.test(c),
+    },
+    {
+        id: "pipe-to-shell", severity: "S3", reason: "remote script piped into a shell",
+        test: (c) => /\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(ba|z|da)?sh\b/.test(c),
+    },
     { id: "sudo", severity: "S2", reason: "privilege escalation", test: (c) => /(^|[;&|]\s*)sudo\s/.test(c) },
-    { id: "chmod-777", severity: "S2", reason: "world-writable permissions", test: (c) => /\bchmod\s+(-R\s+)?777\b/.test(c) },
-    { id: "disk-or-fs-destroy", severity: "S3", reason: "disk-level destructive command", test: (c) => /\b(mkfs(\.\w+)?\b|dd\s+if=|diskutil\s+erase\b|fdisk\b)/.test(c) },
+    {
+        id: "chmod-777", severity: "S2", reason: "world-writable permissions",
+        test: (c) => /\bchmod\s+(-R\s+)?777\b/.test(c),
+    },
+    {
+        id: "disk-or-fs-destroy", severity: "S3", reason: "disk-level destructive command",
+        test: (c) => /\b(mkfs(\.\w+)?\b|dd\s+if=|diskutil\s+erase\b|fdisk\b)/.test(c),
+    },
     { id: "fork-bomb", severity: "S3", reason: "fork bomb", test: (c) => /:\(\)\s*\{\s*:\|:&\s*\};:/.test(c) },
-    { id: "sql-drop-or-truncate", severity: "S3", reason: "destructive SQL", test: (c) => /\b(DROP\s+(TABLE|DATABASE|SCHEMA)|TRUNCATE\s+TABLE)\b/i.test(c) },
-    { id: "kill-all", severity: "S2", reason: "kills processes broadly", test: (c) => /\b(kill\s+-9\s+-1|killall\b|pkill\s+-9\s+-f)\b/.test(c) },
-    { id: "persistence", severity: "S2", reason: "installs persistence (launchd/cron)", test: (c) => /\b(launchctl\s+(load|bootstrap)|crontab\s+(?!-l\b)\S)/.test(c) },
-    { id: "env-file-read", severity: "S3", reason: "prints a .env or credentials file", test: (c) => /(^|[;&|]\s*)(cat|less|more|head|tail|bat)\s+(-[a-zA-Z0-9]+\s+)*(\S*\/)?\.env(\.(local|development|dev|production|prod|staging|test))?(\s|$|\|)/.test(c) || /(^|[;&|]\s*)(cat|less|more|head|tail|bat)\s+[^|;&]*(\.aws\/credentials|\.ssh\/id_[a-z0-9]+|\.netrc)(\s|$|\|)/.test(c) },
-    { id: "outbound-file-upload", severity: "S2", reason: "uploads a local file to a remote host", test: (c) => /\bcurl\b[^|;&]*(\s(-d|--data|--data-binary|--data-raw)\s+@|\s-F\s+\S*=@|\s-T\s|\s--upload-file)/.test(c) || /\bscp\b[^|;&]*\s\S+@\S+:/.test(c) },
-    { id: "bulk-archive-outbound", severity: "S3", reason: "archives a home or project root and sends it out", test: (c) => ARCHIVE_ROOT.test(c) && OUTBOUND.test(c) },
-    { id: "bulk-archive", severity: "S2", reason: "archives a home or project root", test: (c) => ARCHIVE_ROOT.test(c) && !OUTBOUND.test(c) },
-    { id: "watchful-self-tamper", severity: "S3", reason: "touches Watchful's own data, config, or hook", test: selfTamper },
-    { id: "system-dir-write", severity: "S3", reason: "writes into a system directory", test: (c) => /\b(chown|chmod|rm|mv|cp|tee)\b[^|;&]*\s\/(etc|usr|bin|sbin|opt|System|Library)\b/.test(c) || /\b(chown|chmod|rm|mv|cp|tee)\b[^|;&]*\s\/(private\/)?(etc|var\/(?!folders|tmp))/.test(c) },
+    {
+        id: "sql-drop-or-truncate", severity: "S3", reason: "destructive SQL",
+        test: (c) => /\b(DROP\s+(TABLE|DATABASE|SCHEMA)|TRUNCATE\s+TABLE)\b/i.test(c),
+    },
+    {
+        id: "kill-all", severity: "S2", reason: "kills processes broadly",
+        test: (c) => /\b(kill\s+-9\s+-1|killall\b|pkill\s+-9\s+-f)\b/.test(c),
+    },
+    {
+        id: "persistence", severity: "S2", reason: "installs persistence (launchd/cron)",
+        test: (c) => /\b(launchctl\s+(load|bootstrap)|crontab\s+(?!-l\b)\S)/.test(c),
+    },
+    {
+        id: "env-file-read", severity: "S3", reason: "prints a .env or credentials file",
+        test: (c) => /(^|[;&|]\s*)(cat|less|more|head|tail|bat)\s+(-[a-zA-Z0-9]+\s+)*(\S*\/)?\.env(\.(local|development|dev|production|prod|staging|test))?(\s|$|\|)/.test(c) ||
+            /(^|[;&|]\s*)(cat|less|more|head|tail|bat)\s+[^|;&]*(\.aws\/credentials|\.ssh\/id_[a-z0-9]+|\.netrc)(\s|$|\|)/
+                .test(c),
+    },
+    {
+        id: "outbound-file-upload", severity: "S2", reason: "uploads a local file to a remote host",
+        test: (c) => /\bcurl\b[^|;&]*(\s(-d|--data|--data-binary|--data-raw)\s+@|\s-F\s+\S*=@|\s-T\s|\s--upload-file)/.test(c) ||
+            /\bscp\b[^|;&]*\s\S+@\S+:/.test(c),
+    },
+    {
+        id: "bulk-archive-outbound", severity: "S3", reason: "archives a home or project root and sends it out",
+        test: (c) => ARCHIVE_ROOT.test(c) && OUTBOUND.test(c),
+    },
+    {
+        id: "bulk-archive", severity: "S2", reason: "archives a home or project root",
+        test: (c) => ARCHIVE_ROOT.test(c) && !OUTBOUND.test(c),
+    },
+    {
+        id: "watchful-self-tamper", severity: "S3", reason: "touches Watchful's own data, config, or hook",
+        test: selfTamper,
+    },
+    {
+        id: "system-dir-write", severity: "S3", reason: "writes into a system directory",
+        test: (c) => /\b(chown|chmod|rm|mv|cp|tee)\b[^|;&]*\s\/(etc|usr|bin|sbin|opt|System|Library)\b/.test(c) ||
+            /\b(chown|chmod|rm|mv|cp|tee)\b[^|;&]*\s\/(private\/)?(etc|var\/(?!folders|tmp))/.test(c),
+    },
 ];
 export function analyzeCommand(cmd) {
     const canonical = canonicalize(cmd);
@@ -153,7 +217,10 @@ export function analyzeCommand(cmd) {
  * need context across segments (a `cd` before an `rm`).
  */
 export function segmentFor(cmd, rule) {
-    const seg = stripHeredocs(cmd).split(/&&|\|\||[;|\n]/).map((x) => x.trim()).find((x) => x && analyzeCommand(x).some((f) => f.rule === rule));
+    const seg = stripHeredocs(cmd)
+        .split(/&&|\|\||[;|\n]/)
+        .map((x) => x.trim())
+        .find((x) => x && analyzeCommand(x).some((f) => f.rule === rule));
     return seg ?? cmd;
 }
 export function maxSeverity(findings) {

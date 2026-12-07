@@ -1,17 +1,18 @@
 /**
- * The user's side of a saved review (ADR-0041 item 4): one verdict on the whole review and any score they
- * disagreed with (ADR-0043 item 1), a yes or no on the offered rule, and what the next review is told about both. A yes adds the rule through `saveFix`, so
- * `/watchful:undo <review id>` takes it out again. No model: Claude turns the user's words into the marks.
+ * The user's side of a saved review (ADR-0041 item 4): one verdict on the whole review and any score they disagreed
+ * with (ADR-0043 item 1), a yes or no on the offered rule, and what the next review is told about both. A yes adds the
+ * rule through `saveFix`, so `/watchful:undo <review id>` takes it out again. No model: Claude turns the user's words
+ * into the marks.
  */
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { askRulesFor, fileMapFor, planLine, saveFix, undoFix } from "../fixes/index.js";
 import { auditFlags } from "../audit/log.js";
-import { capitalize, clip } from "../util/text.js";
+import { capitalize, clip, plural } from "../util/text.js";
 import { localDay } from "../util/time.js";
 import { rulesInForce, verdictOn, weekHabit } from "./changes.js";
 import { SCORERS } from "./report.js";
-import { loadReviews, writeReview } from "./store.js";
+import { loadReviews, writeReview, } from "./store.js";
 const MARKS = ["agree", "disagree", "unsure"];
 const OVERALL = { right: "right", partly: "partly right", wrong: "wrong" };
 const LEVELS = ["met", "partly", "missed", "none"];
@@ -55,8 +56,9 @@ async function decide(r, input, userHome, at) {
     const rule = r.report?.rule;
     if (!rule)
         return "This review offered no rule, so none was added.";
-    if (r.decision?.status === "applied" && !r.decision.applied?.undoneAt)
+    if (r.decision?.status === "applied" && !r.decision.applied?.undoneAt) {
         return `That rule is already in ${r.decision.applied?.file ?? rule.file}.`;
+    }
     if (input.rule === "no") {
         r.decision = { at, status: "refused", note: input.note };
         return "Rule not added. It will not be offered again.";
@@ -88,14 +90,18 @@ function verdictMisfit(all, marked, v, userHome) {
     }
     if (v.on !== "rule")
         return `"${v.on}" is not a habit or a rule`;
-    return rulesInForce(all, userHome).some((t) => t.review.id === v.review) ? undefined : `review "${v.review}" has no rule in force`;
+    return rulesInForce(all, userHome).some((t) => t.review.id === v.review)
+        ? undefined
+        : `review "${v.review}" has no rule in force`;
 }
 /** Take a dropped rule out of its file when Watchful put it there; otherwise say where the user finds it. */
 async function dropRule(r, at) {
     const rule = r.report.rule;
     const a = r.decision?.applied;
-    if (!a)
-        return `Saved as dropped. Watchful did not add this line, so delete it yourself from ${rule.file}:\n  ${rule.text}`;
+    if (!a) {
+        return ("Saved as dropped. Watchful did not add this line, " +
+            `so delete it yourself from ${rule.file}:\n  ${rule.text}`);
+    }
     const res = await undoFix(a);
     if (!res.ok)
         return `Saved as dropped, but the line is still in ${a.file}: ${res.why}`;
@@ -103,20 +109,35 @@ async function dropRule(r, at) {
     return `Rule dropped. ${a.file} has its old text back.`;
 }
 /** Save one answer on the review that gave the habit or the rule; returns the line to show the user. */
+/** What is said back about whether the user tried a habit; nothing when they did not say. */
+function triedNote(tried) {
+    if (tried === undefined)
+        return "";
+    return tried ? " You tried it." : " You did not try it.";
+}
 async function answer(r, v, at) {
-    const verdict = { at, on: v.on, answer: v.answer, ...(v.tried === undefined ? {} : { tried: v.tried }), ...(v.why ? { why: v.why } : {}) };
+    const verdict = {
+        at,
+        on: v.on,
+        answer: v.answer,
+        ...(v.tried === undefined ? {} : { tried: v.tried }),
+        ...(v.why ? { why: v.why } : {}),
+    };
     r.verdicts = [...(r.verdicts ?? []).filter((x) => x.on !== v.on), verdict];
     if (v.on === "habit") {
-        const tried = v.tried === undefined ? "" : v.tried ? " You tried it." : " You did not try it.";
+        const tried = triedNote(v.tried);
         if (v.answer === "drop")
             return `Saved: habit dropped.${tried} It will not be offered again.`;
-        return v.answer === "keep" ? `Saved: you are keeping the habit.${tried}` : `Saved: the habit needs changing.${tried} The next review is told why.`;
+        return v.answer === "keep"
+            ? `Saved: you are keeping the habit.${tried}`
+            : `Saved: the habit needs changing.${tried} The next review is told why.`;
     }
     if (v.answer === "drop")
         return dropRule(r, at);
     if (v.answer === "keep")
         return "Saved: the rule stays.";
-    return `Saved: the rule needs changing. The line in ${r.decision?.applied?.file ?? r.report.rule.file} is left as it is, and the next review is told why.`;
+    return (`Saved: the rule needs changing. The line in ${r.decision?.applied?.file ?? r.report.rule.file} ` +
+        "is left as it is, and the next review is told why.");
 }
 /** The plan for a fix, drafted again against the file as it is now. */
 async function replan(home, f, userHome) {
@@ -145,7 +166,11 @@ async function decideFix(home, r, n, answer, userHome, at) {
         return `Fix ${n} not added: ${plan.file} already has it, or the files it named have moved. Nothing was changed.`;
     }
     f.applied = await saveFix(plan, new Date(at));
-    return [`Added the ${FIX_NAME[f.kind]} to ${plan.file}:`, ...plan.lines.map((l) => `  ${l}`), `To take it out: /watchful:undo ${fixId(r, f)}`].join("\n");
+    return [
+        `Added the ${FIX_NAME[f.kind]} to ${plan.file}:`,
+        ...plan.lines.map((l) => `  ${l}`),
+        `To take it out: /watchful:undo ${fixId(r, f)}`,
+    ].join("\n");
 }
 /** How many of the reviews the user gave a verdict on they called right. Empty before the first verdict. */
 function tally(all) {
@@ -153,10 +178,13 @@ function tally(all) {
     if (!judged.length)
         return "";
     const right = judged.filter((r) => r.marks?.overall === "right").length;
-    return `You called ${right} of ${judged.length} marked review${judged.length === 1 ? "" : "s"} right.`;
+    return `You called ${right} of ${plural(judged.length, "marked review")} right.`;
 }
 const scoreKey = (m) => `${(m.session ?? "").slice(0, 6)} ${m.scorer}`;
-/** Earlier marks with the new ones added: a later verdict or score mark takes the place of the earlier one, and words are kept. */
+/**
+ * Earlier marks with the new ones added: a later verdict or score mark takes the place of the earlier one, and words
+ * are kept.
+ */
 function merged(old, input, at) {
     const fresh = new Set((input.scores ?? []).map(scoreKey));
     const scores = [...(old?.scores ?? []).filter((m) => !fresh.has(scoreKey(m))), ...(input.scores ?? [])];
@@ -182,13 +210,25 @@ function savedLine(r, input) {
 export async function markReview(home, input, sessionId, userHome = homedir(), now = new Date()) {
     const all = await loadReviews(home);
     const r = pickReview(all, input.review, sessionId);
-    if (!r)
-        return input.review ? `No saved review has the id ${input.review}. Nothing was saved. To see the review to mark: /watchful:mark` : "There is no saved review to mark yet. Run /watchful:review first.";
+    if (!r) {
+        return input.review
+            ? `No saved review has the id ${input.review}. Nothing was saved. To see the review to mark: /watchful:mark`
+            : "There is no saved review to mark yet. Run /watchful:review first.";
+    }
     const scores = input.scores ?? [];
     const verdicts = input.verdicts ?? [];
-    const overall = input.overall && !(input.overall in OVERALL) ? `"${input.overall}" is not a verdict (${Object.keys(OVERALL).join(", ")})` : "";
-    const derisk = input.derisk && !["useful", "not useful"].includes(input.derisk) ? `"${input.derisk}" is not useful or not useful` : "";
-    const bad = [overall, derisk, ...scores.map((m) => misfit(r, m)), ...verdicts.map((v) => verdictMisfit(all, r, v, userHome))].filter(Boolean);
+    const overall = input.overall && !(input.overall in OVERALL)
+        ? `"${input.overall}" is not a verdict (${Object.keys(OVERALL).join(", ")})`
+        : "";
+    const derisk = input.derisk && !["useful", "not useful"].includes(input.derisk)
+        ? `"${input.derisk}" is not useful or not useful`
+        : "";
+    const bad = [
+        overall,
+        derisk,
+        ...scores.map((m) => misfit(r, m)),
+        ...verdicts.map((v) => verdictMisfit(all, r, v, userHome)),
+    ].filter(Boolean);
     if (bad.length)
         return `Nothing was saved: ${bad.join("; ")}.`;
     const at = now.toISOString();
@@ -217,7 +257,9 @@ export async function markReview(home, input, sessionId, userHome = homedir(), n
 export const undoable = (all) => all.filter((r) => r.decision?.applied && !r.decision.applied.undoneAt);
 /** Each fix a review offered that Watchful added and can still take out, with the id that undoes it. */
 export const undoableFixes = (all) => all.flatMap((r) => (r.fixes ?? []).filter((f) => f.applied && !f.applied.undoneAt).map((f) => ({ id: fixId(r, f), fix: f })));
-/** Take out the rule a review added, or one of its fixes (`<review id>-fix<n>`); undefined when no review has that id. */
+/**
+ * Take out the rule a review added, or one of its fixes (`<review id>-fix<n>`); undefined when no review has that id.
+ */
 export async function undoRule(home, id, now = new Date()) {
     const all = await loadReviews(home);
     const fix = /^(.+)-fix(\d+)$/.exec(id);
@@ -245,15 +287,17 @@ function ruleStatus(r) {
     const v = verdictOn(r, "rule");
     if (v?.answer === "drop")
         return `added ${day(d.at)}, dropped by the user ${day(v.at)}`;
-    if (v?.answer === "change")
+    if (v?.answer === "change") {
         return `in force since ${day(d.at)}; the user wants it changed${v.why ? `: "${v.why}"` : ""}`;
+    }
     return `in force since ${day(d.at)}${v ? ", kept by the user" : ""}`;
 }
 function disagreedLine(r, m) {
     const s = r.report?.scores.find((x) => x.scorer === m.scorer && (!x.session || x.session.startsWith((m.session ?? "").slice(0, 6))));
     const where = s?.name ? ` for ${s.name}` : "";
     const user = [m.level && m.level !== "none" ? m.level : "", m.why ?? ""].filter(Boolean).join(": ");
-    return `- ${day(r.at)}, ${capitalize(m.scorer)}${where}: you wrote "${s?.level ?? "?"}. ${clip(s?.why ?? "", 140)}". The user: ${user || "disagreed"}`;
+    return (`- ${day(r.at)}, ${capitalize(m.scorer)}${where}: ` +
+        `you wrote "${s?.level ?? "?"}. ${clip(s?.why ?? "", 140)}". The user: ${user || "disagreed"}`);
 }
 /** What the user said about one habit, for the next reviewer; undefined when they kept it or have not answered. */
 function habitVerdictLine(r) {
@@ -285,40 +329,59 @@ function lastWeekLines(weeks) {
 }
 /** A review the user called partly right or wrong, with their words, for the next reviewer. */
 function notRightLine(r) {
-    return `- ${day(r.at)}, a ${r.scope} review: the user called it ${OVERALL[r.marks.overall]}${r.marks?.said ? `: "${clip(r.marks.said, 200)}"` : ""}`;
+    return (`- ${day(r.at)}, a ${r.scope} review: the user called it ${OVERALL[r.marks.overall]}` +
+        `${r.marks?.said ? `: "${clip(r.marks.said, 200)}"` : ""}`);
 }
 const DISAGREED_SHOWN = 10;
 const NOT_RIGHT_SHOWN = 5;
 /**
  * What the next reviewer is told from saved reviews: the reviews the user did not call right, the readings they
- * disagreed with, every rule already offered, the habits they turned down, what they said about the last week, and the lines the report must end on.
+ * disagreed with, every rule already offered, the habits they turned down, what they said about the last week, and the
+ * lines the report must end on.
  * `ask` adds a question to a week's closing line.
  */
 export async function historyLines(home, scope, ask = []) {
     const all = (await loadReviews(home)).filter((r) => r.report);
     const out = [];
     const notRight = all.filter((r) => r.marks?.overall && r.marks.overall !== "right").map(notRightLine);
-    if (notRight.length)
-        out.push(["Reviews the user did not call right. Do not make the same miss again.", ...notRight.slice(-NOT_RIGHT_SHOWN)].join("\n"));
+    if (notRight.length) {
+        out.push([
+            "Reviews the user did not call right. Do not make the same miss again.",
+            ...notRight.slice(-NOT_RIGHT_SHOWN),
+        ].join("\n"));
+    }
     const disagreed = all.flatMap((r) => (r.marks?.scores ?? []).filter((m) => m.mark === "disagree").map((m) => disagreedLine(r, m)));
-    if (disagreed.length)
-        out.push(["Readings the user disagreed with. Their marks outrank yours: do not repeat these.", ...disagreed.slice(-DISAGREED_SHOWN)].join("\n"));
-    const rules = all.filter((r) => r.report?.rule).map((r) => `- "${r.report.rule.text}" (${r.report.rule.file}): ${ruleStatus(r)}`);
-    if (rules.length)
+    if (disagreed.length) {
+        out.push([
+            "Readings the user disagreed with. Their marks outrank yours: do not repeat these.",
+            ...disagreed.slice(-DISAGREED_SHOWN),
+        ].join("\n"));
+    }
+    const rules = all
+        .filter((r) => r.report?.rule)
+        .map((r) => `- "${r.report.rule.text}" (${r.report.rule.file}): ${ruleStatus(r)}`);
+    if (rules.length) {
         out.push(["Rules already offered. Do not offer any of these again, in other words either.", ...rules].join("\n"));
+    }
     const habits = all.map(habitVerdictLine).filter(Boolean);
-    if (habits.length)
-        out.push(["Habits the user turned down. Do not give a dropped one again; give a changed one only in its changed form.", ...habits].join("\n"));
+    if (habits.length) {
+        out.push([
+            "Habits the user turned down. Do not give a dropped one again; give a changed one only in its changed form.",
+            ...habits,
+        ].join("\n"));
+    }
     const weeks = all.filter((r) => r.scope === "week");
     if (scope === "week")
         out.push(...[lastWeekLines(weeks).join("\n")].filter(Boolean));
     const closing = [];
-    if (scope === "week")
+    if (scope === "week") {
         closing.push(["Your turn: right, partly right, or wrong? Anything it missed?", ...ask].join(" "));
+    }
     closing.push('To mark this review: /watchful:mark <your words>, such as "right, yes add it" or "partly: it missed X".');
     closing.push("To read it as a page: /watchful:page");
-    // Sonnet left these out in 2 of 2 dry runs (2026-12-06); stating the count did not fix it (close-out ticket 08).
-    const head = `End the report with these lines, exactly as written. Copy all ${closing.length}; write no closing line of your own:`;
+    // Sonnet left these out in 2 of 2 dry runs (2026-12-06); stating the count did not fix it.
+    const head = "End the report with these lines, exactly as written. " +
+        `Copy all ${closing.length}; write no closing line of your own:`;
     out.push([head, ...closing].join("\n"));
     return out;
 }

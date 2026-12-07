@@ -9,7 +9,7 @@
  */
 import { noteNumbers } from "../digest/week.js";
 import { readFirstRun } from "../firstrun/index.js";
-import { DEADLINE_MS, modeOf, readOffer, REVIEW_OFFER, REVIEW_STOP_AFTER, save } from "../offers/index.js";
+import { DEADLINE_MS, modeOf, readOffer, REVIEW_OFFER, REVIEW_STOP_AFTER, save, } from "../offers/index.js";
 import { DAY_MS } from "../util/time.js";
 import { loadReviews } from "./store.js";
 /**
@@ -17,8 +17,14 @@ import { loadReviews } from "./store.js";
  * (42.8k to 62.7k, 2026-12-07). Short: an estimate, the full figure less the 14k of input the 5 sessions in full
  * add (23.6k against 9.8k, counted on one week, 2026-12-07); no short review has been run yet.
  */
-export const REVIEW_COST = { full: "about 51k tokens", short: "about 34k tokens" };
-export const sizeOf = (o) => o?.size ?? "full";
+const REVIEW_COST = { full: "about 51k tokens", short: "about 34k tokens" };
+const sizeOf = (o) => o?.size ?? "full";
+/** The sentence that ends the offer history when the setting is no longer `ask`. */
+function settingNote(mode) {
+    if (mode === "off")
+        return " The week review is now off.";
+    return mode === "always" ? " It is now set to run every week." : "";
+}
 /** What followed each showing that offered a review, oldest first. `weeks` is when each week review was asked for. */
 export function outcomes(o, weeks) {
     return o.shown
@@ -72,9 +78,11 @@ export async function setReview(home, mode, size, now = new Date()) {
     await save(home, next);
     switch (mode) {
         case "always":
-            return `Saved: a ${sizeOf(next)} week review runs every week (${REVIEW_COST[sizeOf(next)]} each). To stop: /watchful:week off`;
+            return (`Saved: a ${sizeOf(next)} week review runs every week (${REVIEW_COST[sizeOf(next)]} each). ` +
+                "To stop: /watchful:week off");
         case "off":
-            return "Saved: the week review is off. Watchful will not offer or run it. The weekly numbers still show; /watchful:quiet today or /watchful:off stops those. To run a review yourself: /watchful:week";
+            return ("Saved: the week review is off. Watchful will not offer or run it. The weekly numbers still show; " +
+                "/watchful:quiet today or /watchful:off stops those. To run a review yourself: /watchful:week");
         default:
             return "Saved: Watchful offers the week review once a week and runs it only when you ask.";
     }
@@ -86,15 +94,21 @@ export async function setReview(home, mode, size, now = new Date()) {
 export function weeklyNote(o, stats, bin) {
     const mode = modeOf(o);
     const size = sizeOf(o);
-    const head = stats && stats.sessions ? `Watchful, your last 7 days: ${noteNumbers(stats)}` : `Watchful: ${o.why.replace(/^the user's/, "your").replace(/^the user has had (.*) and has not/, "you have had $1 and have not")}`;
+    const head = stats && stats.sessions
+        ? `Watchful, your last 7 days: ${noteNumbers(stats)}`
+        : `Watchful: ${o.why
+            .replace(/^the user's/, "your")
+            .replace(/^the user has had (.*) and has not/, "you have had $1 and have not")}`;
     if (mode === "off")
         return { message: `${head} For a review of the week: /watchful:week` };
     if (mode === "always") {
         return {
-            message: `${head} Claude runs your weekly review after this reply (${size}, ${REVIEW_COST[size]}). To stop: /watchful:week off`,
+            message: `${head} Claude runs your weekly review after this reply (${size}, ${REVIEW_COST[size]}). ` +
+                "To stop: /watchful:week off",
             context: [
                 "Watchful: the user chose a week review every week, and one is due.",
-                `Do the user's request first. Then load the skill watchful:review with the argument: week${size === "short" ? " short" : ""}`,
+                "Do the user's request first. " +
+                    `Then load the skill watchful:review with the argument: week${size === "short" ? " short" : ""}`,
                 `If it will not load, ask them to type /watchful:week${size === "short" ? " short" : ""}`,
             ].join("\n"),
         };
@@ -102,7 +116,8 @@ export function weeklyNote(o, stats, bin) {
     return {
         message: [
             head,
-            `A review says what to change: /watchful:week (${REVIEW_COST.full}) or /watchful:week short (${REVIEW_COST.short}).`,
+            "A review says what to change: " +
+                `/watchful:week (${REVIEW_COST.full}) or /watchful:week short (${REVIEW_COST.short}).`,
             "Every week without asking: /watchful:week always. Never: /watchful:week off.",
         ].join(" "),
         context: [
@@ -120,9 +135,10 @@ export function offerLine(o, weeks) {
     if (!all.length)
         return [];
     const count = (x) => all.filter((y) => y === x).length;
-    const end = modeOf(o) === "off" ? " The week review is now off." : modeOf(o) === "always" ? " It is now set to run every week." : "";
+    const end = settingNote(modeOf(o));
     return [
-        `Watchful offered the week review ${all.length} times: ${count("taken up")} taken up (a week review ran within 7 days), ` +
+        `Watchful offered the week review ${all.length} times: ` +
+            `${count("taken up")} taken up (a week review ran within 7 days), ` +
             `${count("declined")} declined, ${count("not answered")} not answered.${end}`,
     ];
 }

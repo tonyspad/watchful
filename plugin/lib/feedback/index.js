@@ -1,8 +1,9 @@
 /**
- * Feedback log (ticket 13, docs/ux/README.md "Feedback framework"): every banner tap, page open, theme view,
- * button, undo, chat message, model vote, and `/watchful:*` command appends one line to
- * ~/.watchful/feedback/events.jsonl. Lines carry ids and counts, never chat text: the text already lives in the
- * theme's state file (one home per fact). A `/watchful:feedback` note has no other home, so its line keeps the text.
+ * Feedback log (docs/ux/README.md "Feedback framework"): each `/watchful:feedback` note, review asked for,
+ * `/watchful:quiet` and `/watchful:share` appends one line to ~/.watchful/feedback/events.jsonl. Lines carry
+ * counts, never chat text; a `/watchful:feedback` note has no other home, so its line keeps the text. The file
+ * may also hold kinds the removed local page wrote (tap, open, view, cta, undo, chat, vote, ask): they are
+ * still read and counted in the share export, and nothing writes them now.
  */
 import { appendFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -10,7 +11,10 @@ import { readJsonl, writeAtomic } from "../util/fs.js";
 import { plural } from "../util/text.js";
 import { DAY_MS, localDay } from "../util/time.js";
 const file = (home) => join(home, "feedback", "events.jsonl");
-/** Appends one event. Never throws: a full disk must not break the command that sent it. False when it was not written. */
+/**
+ * Appends one event. Never throws: a full disk must not break the command that sent it. False when it was not
+ * written.
+ */
 export async function logFeedback(home, e) {
     try {
         await mkdir(join(home, "feedback"), { recursive: true });
@@ -54,6 +58,7 @@ export async function writeShare(home, now = new Date()) {
     const n = Object.values(x.kinds).reduce((a, b) => a + b, 0);
     return {
         path,
-        summary: `${plural(n, "event")} over ${plural(x.days, "day")}, counted by kind and by theme, plus ${plural(x.notes.length, "feedback note")} you wrote. No transcripts, prompts, file paths, or chat text.`,
+        summary: `${plural(n, "event")} over ${plural(x.days, "day")}, counted by kind and by theme, ` +
+            `plus ${plural(x.notes.length, "feedback note")} you wrote. No transcripts, prompts, file paths, or chat text.`,
     };
 }

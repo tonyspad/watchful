@@ -11,7 +11,11 @@ function canonical(obj) {
     if (Array.isArray(obj))
         return `[${obj.map(canonical).join(",")}]`;
     const o = obj;
-    return `{${Object.keys(o).filter((k) => o[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`).join(",")}}`;
+    return `{${Object.keys(o)
+        .filter((k) => o[k] !== undefined)
+        .sort()
+        .map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`)
+        .join(",")}}`;
 }
 /** Entries are small; the head is always inside the last few kilobytes of a day file. */
 const TAIL_BYTES = 64 * 1024;

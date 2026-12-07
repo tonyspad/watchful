@@ -19,8 +19,9 @@ export function withHabit(text, line) {
     const sec = section(s);
     if (sec?.lines.includes(line))
         return { after: s, added: false };
-    if (sec)
+    if (sec) {
         return { after: s.slice(0, sec.a) + block([...sec.lines, line]) + s.slice(sec.b + HABITS.end.length), added: true };
+    }
     const body = s.replace(/\s+$/, "");
     return { after: body ? `${body}\n\n${block([line])}\n` : `${block([line])}\n`, added: true };
 }

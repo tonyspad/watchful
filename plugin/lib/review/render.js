@@ -69,7 +69,8 @@ function figure(it) {
         return "";
     const { n, of } = it.figure;
     const width = Math.round((n / of) * 100);
-    return `<div class="big">${n} <small>of ${of}</small></div><div class="bar" aria-label="${n} of ${of}"><i style="width:${width}%"></i></div>`;
+    return (`<div class="big">${n} <small>of ${of}</small></div>` +
+        `<div class="bar" aria-label="${n} of ${of}"><i style="width:${width}%"></i></div>`);
 }
 function card(it, kind) {
     const head = it.lead ? `<h3>${inline(it.lead)}</h3>` : "";
@@ -80,7 +81,8 @@ function card(it, kind) {
 function row(it) {
     const [cls, label] = CHIPS[it.kind ?? ""] ?? ["", it.lead ?? "Note"];
     const counts = it.counts ? `<div class="counts">Watchful counts: ${esc(it.counts)}</div>` : "";
-    return `<div class="item"><span class="chip ${cls}">${esc(label)}</span><div><p>${inline(it.body)}</p>${counts}</div></div>`;
+    return (`<div class="item"><span class="chip ${cls}">${esc(label)}</span>` +
+        `<div><p>${inline(it.body)}</p>${counts}</div></div>`);
 }
 function section(s) {
     const notes = s.notes.map((n) => `<p class="muted">${inline(n)}</p>`).join("");

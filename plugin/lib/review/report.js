@@ -70,7 +70,11 @@ function weekScores(m) {
 }
 /** The five scores of a session written on one line: "Scores: Quality met, Verified partly, ...". */
 function lineScores(list) {
-    return [...list.matchAll(ONE_SCORE)].map((m) => ({ scorer: m[1].toLowerCase(), level: level(m[2]), why: "" }));
+    return [...list.matchAll(ONE_SCORE)].map((m) => ({
+        scorer: m[1].toLowerCase(),
+        level: level(m[2]),
+        why: "",
+    }));
 }
 function readRule(line, out) {
     const m = RULE.exec(line);

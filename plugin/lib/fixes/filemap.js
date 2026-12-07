@@ -5,7 +5,8 @@
  * Pure: takes error lines, paths, and the project's file list; returns lines and file text.
  */
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
-const MISSING_RE = /ENOENT|No such file or directory|does not exist|command not found|cannot find the path/i;
+/** An error line that says a file or a command was not found. */
+export const MISSING_RE = /ENOENT|No such file or directory|does not exist|command not found|cannot find the path/i;
 /** Errors that say "does not exist" about something other than a file, and grep output that quotes the phrase. */
 const NOT_A_FILE_RE = /does not exist on type|error TS\d+|^[\w./-]+\.\w+:\d+:/;
 /** The first line of a tool result that says a file or command is missing, or undefined. */
@@ -46,15 +47,17 @@ function bestMatch(missed, files) {
         if (file)
             return file;
         const inside = files.find((f) => f.startsWith(`${tail}/`) || f.includes(`/${tail}/`));
-        if (inside)
+        if (inside) {
             return inside.startsWith(`${tail}/`) ? tail : inside.slice(0, inside.indexOf(`/${tail}/`) + tail.length + 1);
+        }
     }
     return undefined;
 }
 function classifyPath(p, m) {
     const abs = isAbsolute(p) ? p : join(m.cwd, p);
-    if (!m.root || !abs.startsWith(`${m.root}/`))
+    if (!m.root || !abs.startsWith(`${m.root}/`)) {
         return { kind: "skip", why: TEMP_RE.test(abs) ? "temporary" : "outside" };
+    }
     if (m.exists(abs))
         return { kind: "skip", why: "check" };
     const here = relative(m.root, m.cwd);
@@ -114,8 +117,10 @@ export function draftLines(misses) {
         const names = [...items].sort();
         return `- ${shown(dir)} holds ${names.slice(0, 6).map((n) => `\`${n}\``).join(", ")}.`;
     });
-    for (const s of started)
-        lines.push(`- Sessions often start inside \`${s}/\`. Paths in this file are from the project's top folder, so check \`pwd\` first.`);
+    for (const s of started) {
+        lines.push(`- Sessions often start inside \`${s}/\`. ` +
+            `Paths in this file are from the project's top folder, so check \`pwd\` first.`);
+    }
     for (const t of [...tools].sort())
         lines.push(`- ${TOOL_LINE[t] ?? `\`${t}\` is not installed on this Mac.`}`);
     return lines;

@@ -129,7 +129,8 @@ function folderLines(f, kept) {
     const beside = f.made.filter((m) => m.alongside).length;
     const named = f.made.filter((m) => m.named);
     const carried = f.made.filter((m) => m.theirs.length);
-    const head = `Sessions sharing ${f.project}: ${plural(n, "commit")} this week, ` + `${beside} made while another session was active.`;
+    const head = `Sessions sharing ${f.project}: ${plural(n, "commit")} this week, ` +
+        `${beside} made while another session was active.`;
     const messages = f.sent + f.received ? [`  Messages between sessions: ${f.sent} sent, ${f.received} received.`] : [];
     if (!carried.length)
         return [];

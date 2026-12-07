@@ -26,7 +26,8 @@ export function offMessage(r) {
     const lines = [
         "Watchful is off. It stopped watching your Claude sessions and adding notes to them.",
         r.kept.length
-            ? `Fixes you approved stay in place (${r.kept.length}): ${r.kept.join(", ")}. Skills Watchful installed stay installed too.`
+            ? `Fixes you approved stay in place (${r.kept.length}): ${r.kept.join(", ")}. ` +
+                `Skills Watchful installed stay installed too.`
             : "Skills Watchful installed stay installed.",
         "Turn it back on: type /watchful:on in Claude.",
         "To remove Watchful entirely: /plugin uninstall watchful@watchful",

@@ -14,6 +14,7 @@ import { mkdir, readdir, rename, stat, unlink, utimes } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { isOff } from "../off/index.js";
+import { startInput } from "./resume.js";
 import { run } from "../util/proc.js";
 import { repoRoot } from "../util/repo.js";
 import { plural, tilde } from "../util/text.js";
@@ -93,7 +94,10 @@ export async function sweepHandoffs(home, cwd, now = new Date()) {
     await emptyOldTrash(trash, now);
     const own = join(home, "handoffs");
     const moves = [
-        ...(cwd ? await scratchNotes(cwd, before) : []).map((path) => ({ path, name: `${basename(cwd)}-${basename(path)}` })),
+        ...(cwd ? await scratchNotes(cwd, before) : []).map((path) => ({
+            path,
+            name: `${basename(cwd)}-${basename(path)}`,
+        })),
         ...(await filesBefore(own, (n) => n.endsWith(".md"), before)).map((name) => ({ path: join(own, name), name })),
     ];
     if (!moves.length)
@@ -113,13 +117,9 @@ export const sweepMessage = (moved, home, userHome = homedir()) => `Watchful: mo
  * the same two starts that look for a note to resume. Off means nothing moves (ADR-0029).
  */
 export async function sweepPlan(home, raw, now = new Date()) {
-    let input;
-    try {
-        input = JSON.parse(raw);
-    }
-    catch {
+    const input = startInput(raw);
+    if (input === undefined)
         return { moved: 0 };
-    }
     if ((input.source !== "clear" && input.source !== "startup") || (await isOff(home)))
         return { moved: 0 };
     const moved = await sweepHandoffs(home, input.cwd, now);

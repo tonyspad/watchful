@@ -15,7 +15,8 @@ export function intFlag(raw, name, fallback) {
 }
 /** A YYYY-MM-DD flag value; anything else throws a readable error. */
 export function dayFlag(raw, name) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(raw) || Number.isNaN(Date.parse(raw)))
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(raw) || Number.isNaN(Date.parse(raw))) {
         throw new Error(`${name} needs a date like 2026-10-01, got "${raw}"`);
+    }
     return raw;
 }

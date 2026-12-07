@@ -20,14 +20,18 @@ import { DAY_MS, localDay } from "../util/time.js";
  */
 export const FIRST_RUN_LINE = [
     "Watchful is on. It runs inside Claude Code on this machine and has no server of its own. What it does:",
-    "- Reviews how you work with Claude. Run /watchful:week for your last 7 days, or /watchful:review for the current session.",
-    "- Turns repeated work into skills. It offers when you repeat a routine, or run /watchful:skill right after the work.",
-    "- Keeps sessions affordable. When a session grows large, Claude recommends a handoff note or a /compact instruction. No command is needed.",
-    "- Checks your projects for risks, such as keys committed to git or a project with no backup. This check is part of every week review.",
+    "- Reviews how you work with Claude. Run /watchful:week for your last 7 days, " +
+        "or /watchful:review for the current session.",
+    "- Turns repeated work into skills. It offers when you repeat a routine, " +
+        "or run /watchful:skill right after the work.",
+    "- Keeps sessions affordable. When a session grows large, Claude recommends a handoff note " +
+        "or a /compact instruction. No command is needed.",
+    "- Checks your projects for risks, such as keys committed to git or a project with no backup. " +
+        "This check is part of every week review.",
     "To pause its notes, run /watchful:quiet. To turn it off, run /watchful:off.",
 ].join("\n");
 /** A scan older than this is refreshed at the next session start. */
-export const RESCAN_MS = 24 * 60 * 60_000;
+export const RESCAN_MS = DAY_MS;
 /** How long an unfinished backfill is left alone before a session start tries the scan again. */
 export const BACKFILL_GRACE_MS = 10 * 60_000;
 const firstRunPath = (home) => join(home, "first-run.json");
@@ -46,7 +50,10 @@ async function lastScanAt(home) {
         return null;
     return (await stat(join(dir, files[files.length - 1]))).mtimeMs;
 }
-/** What a new session should do. Records the first run before returning, so two sessions starting together show the line once. */
+/**
+ * What a new session should do. Records the first run before returning, so two sessions starting together show the
+ * line once.
+ */
 export async function sessionStart(home, now = new Date()) {
     if (await isOff(home))
         return {};
@@ -70,7 +77,7 @@ export async function scanAndSave(home, days = 30) {
     return { result, offers, file: await writeScan(result, join(home, "reports")) };
 }
 /** Count the last 7 days across projects and models, with the 7 days before for the change, and save it. */
-export async function saveWeek(home, now = new Date()) {
+async function saveWeek(home, now = new Date()) {
     const since = new Date(`${localDay(new Date(now.getTime() - 6 * DAY_MS))}T00:00`).toISOString();
     await saveWeekStats(home, weekStats(await digestWeek(home, since, undefined, { previous: true }), now));
 }

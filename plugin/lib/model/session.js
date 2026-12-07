@@ -2,7 +2,7 @@
  * Builds a session model (turns, tool calls, text) from raw transcript records.
  * Pure data; the hook and the routine detector read this, never the raw file.
  */
-import { contentBlocks, parseTranscript } from "../transcript/index.js";
+import { contentBlocks, parseTranscript, } from "../transcript/index.js";
 export function salientInput(name, input) {
     const pick = (k) => (typeof input[k] === "string" ? input[k] : undefined);
     switch (name) {
@@ -32,7 +32,9 @@ export function resultToText(content) {
         return content;
     if (Array.isArray(content)) {
         return content
-            .map((c) => (c && typeof c === "object" && "text" in c && typeof c.text === "string" ? c.text : ""))
+            .map((c) => c && typeof c === "object" && "text" in c && typeof c.text === "string"
+            ? c.text
+            : "")
             .join("\n");
     }
     return "";
@@ -90,7 +92,11 @@ function addUser(b, rec) {
     const { session } = b;
     const blocks = contentBlocks(rec);
     if (!blocks.some((blk) => blk.type === "tool_result")) {
-        const text = blocks.filter((blk) => blk.type === "text").map((blk) => blk.text).join("\n").trim();
+        const text = blocks
+            .filter((blk) => blk.type === "text")
+            .map((blk) => blk.text)
+            .join("\n")
+            .trim();
         if (text && !text.startsWith("<") && !text.startsWith("[Request interrupted")) {
             if (!session.firstPrompt)
                 session.firstPrompt = text.slice(0, 500);

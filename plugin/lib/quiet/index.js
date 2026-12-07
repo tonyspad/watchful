@@ -36,5 +36,6 @@ export async function quiet(home, opts, now = new Date()) {
     await logFeedback(home, { kind: "quiet", scope: today ? "today" : "session" });
     return today
         ? "Watchful is quiet for the rest of today: no handoff, compact, or skill notes. It is back tomorrow."
-        : "Watchful is quiet in this session: no handoff, compact, or skill notes. For all sessions today: /watchful:quiet today";
+        : "Watchful is quiet in this session: no handoff, compact, or skill notes. " +
+            "For all sessions today: /watchful:quiet today";
 }

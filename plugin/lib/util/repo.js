@@ -41,7 +41,10 @@ export function repoName(cwd, home = homedir()) {
         return basename(root);
     return cwd.replace(/\/+$/, "") !== home ? projectName(cwd) : undefined;
 }
-/** Claude Code's folder name for a path under `~/.claude/projects/`: every character outside [A-Za-z0-9] becomes "-". */
+/**
+ * Claude Code's folder name for a path under `~/.claude/projects/`: every character outside [A-Za-z0-9] becomes
+ * "-".
+ */
 export function claudeSlug(path) {
     return path.replace(/[^A-Za-z0-9]/g, "-");
 }

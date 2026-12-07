@@ -10,7 +10,8 @@ function hookSet(command) {
         // PostToolUse fires only after a call succeeds; failures come here (code.claude.com/docs/en/hooks.md).
         PostToolUseFailure: [{ hooks: [{ type: "command", command, timeout: 2, async: true }] }],
         Stop: [{ hooks: [{ type: "command", command, timeout: 2, async: true }] }],
-        // Synchronous: its stdout is added to Claude's context (the handoff recommendation). Fast, and exits 0 on any failure.
+        // Synchronous: its stdout is added to Claude's context (the handoff recommendation). Fast, and exits 0 on any
+        // failure.
         UserPromptSubmit: [{ hooks: [{ type: "command", command, timeout: 3 }] }],
     };
 }

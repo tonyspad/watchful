@@ -54,12 +54,30 @@ export const readProbe = async (root, now) => {
             envOpen.push(f);
     const envTracked = lines(await git(root, ["ls-files"])).filter(isSecretFile);
     const hasRemote = lines(await git(root, ["remote"])).length > 0;
-    const ahead = hasRemote ? lines(await git(root, ["log", "--branches", "--not", "--remotes", "--format=%ct"])).map(Number) : [];
+    const ahead = hasRemote
+        ? lines(await git(root, ["log", "--branches", "--not", "--remotes", "--format=%ct"])).map(Number)
+        : [];
     const unpushed = { n: ahead.length, oldest: ahead.length ? Math.min(...ahead) * 1000 : undefined };
-    return { isRepo, hasNotes, envOpen: envOpen.filter((f) => !envTracked.includes(f)), envTracked, hasRemote, unpushed, stale: await staleWork(root, now) };
+    return {
+        isRepo,
+        hasNotes,
+        envOpen: envOpen.filter((f) => !envTracked.includes(f)),
+        envTracked,
+        hasRemote,
+        unpushed,
+        stale: await staleWork(root, now),
+    };
 };
 /** Finding names, most serious first. */
-const ORDER = ["keys in git", "keys not ignored", "no git", "no remote", "not pushed", "old uncommitted work", "no CLAUDE.md"];
+const ORDER = [
+    "keys in git",
+    "keys not ignored",
+    "no git",
+    "no remote",
+    "not pushed",
+    "old uncommitted work",
+    "no CLAUDE.md",
+];
 const day = (ms) => (ms === undefined ? "" : shortDay(new Date(ms).toISOString()));
 /** A probe's findings, most serious first: keys exposed, then work with one copy, then work left behind. */
 export function findings(p, now) {
@@ -72,20 +90,24 @@ export function findings(p, now) {
     if (p.envOpen.length) {
         add("keys not ignored", `${p.envOpen[0]} is not in .gitignore, so the next "git add" of everything would commit its keys`, `add ${p.envOpen[0]} to .gitignore`);
     }
-    if (!p.isRepo)
+    if (!p.isRepo) {
         add("no git", "it is not a git repo, so a bad edit or a delete cannot be rolled back", "git init, then a first commit");
-    else if (!p.hasRemote)
+    }
+    else if (!p.hasRemote) {
         add("no remote", "it has no remote, so the only copy is on this Mac", "push it to a private GitHub repo");
+    }
     const old = (at) => at !== undefined && now - at >= STALE_DAYS * DAY_MS;
     if (old(p.unpushed.oldest)) {
         add("not pushed", `${plural(p.unpushed.n, "commit")} only on this Mac, the oldest from ${day(p.unpushed.oldest)}`, "git push");
     }
     if (p.stale.n) {
-        const what = `${plural(p.stale.n, "file")} changed or new and not committed for ${STALE_DAYS} days or more, the oldest from ${day(p.stale.oldest)}`;
+        const what = `${plural(p.stale.n, "file")} changed or new and not committed for ${STALE_DAYS} days or more, ` +
+            `the oldest from ${day(p.stale.oldest)}`;
         add("old uncommitted work", what, "commit them, delete them, or add them to .gitignore");
     }
-    if (!p.hasNotes)
+    if (!p.hasNotes) {
         add("no CLAUDE.md", "it has no CLAUDE.md, so each session starts without the project's rules", "type /init there");
+    }
     return out;
 }
 /**
@@ -124,7 +146,9 @@ export function structureLines(checked) {
         return [`${HEAD}: no project folder to check this week.`];
     if (!found.length)
         return [`${HEAD}: ${plural(checked.length, "project")} checked (${names}). Nothing to de-risk.`];
-    const out = [`${HEAD}: ${plural(checked.length, "project")} checked (${names}), ${found.length} with something to de-risk.`];
+    const out = [
+        `${HEAD}: ${plural(checked.length, "project")} checked (${names}), ${found.length} with something to de-risk.`,
+    ];
     for (const c of found.slice(0, MAX_PROJECTS)) {
         const [top, ...rest] = c.findings;
         const also = rest.length ? ` Also: ${rest.map((f) => f.id).join(", ")}.` : "";

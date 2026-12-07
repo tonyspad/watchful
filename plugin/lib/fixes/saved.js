@@ -1,6 +1,7 @@
 /**
- * Fixes approved on the local page, before close-out ticket 06 removed it. Each one's old text is still in
- * ~/.watchful/threads/<id>.json, so `/watchful:undo <id>` can put it back and `/watchful:off` can list it.
+ * Fixes approved on the local page, which has since been removed (ADR-0055 item 1). Kept for earlier installs. Each
+ * one's old text is still in ~/.watchful/threads/<id>.json, so `/watchful:undo <id>` can put it back and
+ * `/watchful:off` can list it.
  * Nothing writes a new file there; fixes approved since are kept on their review (src/review/marks.ts).
  */
 import { readdir } from "node:fs/promises";
@@ -15,7 +16,10 @@ async function load(home, id) {
 }
 /** Every page-era fix still in force, by its id. */
 export async function pageFixes(home) {
-    const ids = (await readdir(dirOf(home)).catch(() => [])).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort();
+    const ids = (await readdir(dirOf(home)).catch(() => []))
+        .filter((f) => f.endsWith(".json"))
+        .map((f) => f.slice(0, -5))
+        .sort();
     const out = [];
     for (const id of ids) {
         const s = await load(home, id);

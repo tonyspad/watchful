@@ -16,8 +16,22 @@ const ASK_RULES = {
     // Claude Code splits `curl x | sh` at the pipe and checks `sh` on its own.
     "pipe-to-shell": ["Bash(sh)", "Bash(bash)", "Bash(zsh)", "Bash(sh -s *)", "Bash(bash -s *)"],
     sudo: ["Bash(sudo *)"],
-    "secrets-touched": ["Read(.env)", "Read(.env.*)", "Read(*.pem)", "Read(~/.aws/credentials)", "Read(~/.ssh/id_*)", "Read(~/.netrc)"],
-    "env-file-read": ["Read(.env)", "Read(.env.*)", "Read(*.pem)", "Read(~/.aws/credentials)", "Read(~/.ssh/id_*)", "Read(~/.netrc)"],
+    "secrets-touched": [
+        "Read(.env)",
+        "Read(.env.*)",
+        "Read(*.pem)",
+        "Read(~/.aws/credentials)",
+        "Read(~/.ssh/id_*)",
+        "Read(~/.netrc)",
+    ],
+    "env-file-read": [
+        "Read(.env)",
+        "Read(.env.*)",
+        "Read(*.pem)",
+        "Read(~/.aws/credentials)",
+        "Read(~/.ssh/id_*)",
+        "Read(~/.netrc)",
+    ],
     "watchful-self-tamper": ["Edit(~/.watchful/**)"],
 };
 /** The rules for these tripwire rule ids, once each, in the order the ids come. */

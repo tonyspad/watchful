@@ -92,7 +92,15 @@ export async function saveReports(home, sessionIds = [], projectsDir = claudePro
             if (r)
                 Object.assign(r, { agentId: f.agentId, report, cwd: r.cwd ?? f.cwd });
             else {
-                r = await openReview(home, { at: f.at, sessionId, cwd: f.cwd, scope: report.scope, asked: f.asked, agentId: f.agentId, report });
+                r = await openReview(home, {
+                    at: f.at,
+                    sessionId,
+                    cwd: f.cwd,
+                    scope: report.scope,
+                    asked: f.asked,
+                    agentId: f.agentId,
+                    report,
+                });
                 all.push(r);
             }
             await writeReview(home, r);

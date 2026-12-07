@@ -5,6 +5,7 @@
  * prompt at length, the outcome facts of the step, and how Claude closed it.
  */
 import { clip, median, plural } from "../util/text.js";
+import { HEAVY_CONTEXT } from "./index.js";
 /** The cap the reviewer's input must stay under. */
 const MAX_TOKENS = 8_000;
 /** The cap on one session shown in full. */
@@ -19,8 +20,6 @@ const CLOSING_BUDGET = 12_000;
 /** Digest text is dense with numbers and ids, which take more tokens per character than prose (about 4). */
 const CHARS_PER_TOKEN = 3.5;
 export const estimateTokens = (text) => Math.ceil(text.length / CHARS_PER_TOKEN);
-/** A session at or past this much context is counted as heavy in the week's totals. */
-const HEAVY_CONTEXT = 200_000;
 /** Claude Code's prompt cache lives an hour: a longer break means the next prompt rebuilds it. */
 const AWAY_SECONDS = 3_600;
 const MAX_FLAGS = 5;
@@ -146,10 +145,12 @@ function timeLine(steps) {
     const took = steps.filter((p) => p.modelCalls).map((p) => p.seconds);
     const away = steps.filter((p) => p.idleSeconds >= AWAY_SECONDS);
     const parts = [`Your time: ${count(steps.filter(asked).length, "prompt")}`];
-    if (took.length)
+    if (took.length) {
         parts.push(`a step took ${duration(Math.round(median(took)))} at the median, ${duration(Math.max(...took))} at most`);
-    if (away.length)
+    }
+    if (away.length) {
         parts.push(`${plural(away.length, "break")} over 1h (${duration(sum(away, (p) => p.idleSeconds))} away)`);
+    }
     return parts.join("; ");
 }
 /** Session lines only the full view carries: the last check, what shipped, plans and questions, the user's time. */
@@ -164,8 +165,9 @@ function outcomeLines(d) {
         lines.push(`Shipped: ${shipped.join(", ")}`);
     const plans = total((p) => p.plans);
     const questions = total((p) => p.questions);
-    if (plans || questions)
+    if (plans || questions) {
         lines.push(`Decisions: ${count(plans, "plan")} put to you; Claude asked you ${plural(questions, "time")}`);
+    }
     lines.push(timeLine(d.prompts.filter((p) => !p.local)));
     return lines;
 }

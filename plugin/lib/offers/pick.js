@@ -28,7 +28,10 @@ function pastedFile(prompt) {
     const p = prompt.match(PATH_RE)?.[0];
     return p?.replace(/\\(.)/g, "$1").replace(/^~/, homedir());
 }
-/** The kind of file handed over (its name up to the first number), or the prompt's first words when there is no file. */
+/**
+ * The kind of file handed over (its name up to the first number), or the prompt's first words when there is no
+ * file.
+ */
 function kindOf(prompt) {
     const name = pastedFile(prompt)?.split("/").pop();
     if (name)
@@ -60,7 +63,9 @@ export function pickCases(o, history, project, now = Date.now(), exists = exists
 /** What Claude is told to do, with the cases. `bin` is the launcher as Claude's shell must call it. */
 function steps(o, cases, bin) {
     const k = o.skill;
-    const draft = k.draft ? ` An older draft is at ${k.draft}: check it against the cases below before reusing any of it.` : "";
+    const draft = k.draft
+        ? ` An older draft is at ${k.draft}: check it against the cases below before reusing any of it.`
+        : "";
     return [
         `Watchful blind pick for ${o.id}. Before this skill is installed, the user compares your work with and without it.`,
         "",
@@ -78,7 +83,9 @@ function steps(o, cases, bin) {
         `5. When they answer, run: ${bin} pick answer ${o.id} <case number> left|right|same`,
         "   and do what it prints. It says whether to go on to the next case or stop.",
         "",
-        cases.length < MAX_CASES ? `Cases (${cases.length}; fewer than ${MAX_CASES} past prompts of different kinds could be replayed here):` : "Cases:",
+        cases.length < MAX_CASES
+            ? `Cases (${cases.length}; fewer than ${MAX_CASES} past prompts of different kinds could be replayed here):`
+            : "Cases:",
         ...cases.map((c, i) => `${i + 1}. [${c.kind}] ${c.prompt}`),
     ].join("\n");
 }
@@ -88,12 +95,15 @@ export async function startPick(home, id, cwd, bin, now = new Date()) {
     if (!o?.skill)
         return NO_OFFER(id);
     const round = (o.pick?.round ?? 0) + 1;
-    if (o.pick?.result === "kept")
+    if (o.pick?.result === "kept") {
         return "This skill was already kept on the user's blind pick. Install it if it is not installed.";
+    }
     if (o.pick && !o.pick.result)
         return steps(o, o.pick.cases, bin);
-    if (round > MAX_ROUNDS)
-        return `This skill was not kept in ${MAX_ROUNDS} rounds. Record the user's answer: ${bin} offer answer ${id} no|later`;
+    if (round > MAX_ROUNDS) {
+        return `This skill was not kept in ${MAX_ROUNDS} rounds. ` +
+            `Record the user's answer: ${bin} offer answer ${id} no|later`;
+    }
     let cases = pickCases(o, await historyPrompts(undefined, 4000), projectOf(cwd), now.getTime());
     if (!cases.length)
         cases = [{ prompt: sessionCase(o), kind: "this session" }];
@@ -127,7 +137,8 @@ export async function addPair(home, id, n, reports, skill, coin = Math.random) {
     if (c.choice)
         return `Case ${n} already has the user's pick. Go on to the next case.`;
     if (!reports.with.trim() || !reports.without.trim()) {
-        return `Both reports are needed on stdin: the run that followed the draft, a line "${PAIR_SEPARATOR}", then the other run.`;
+        return `Both reports are needed on stdin: the run that followed the draft, ` +
+            `a line "${PAIR_SEPARATOR}", then the other run.`;
     }
     c.withSide = coin() < 0.5 ? "left" : "right";
     const [a, b] = [blind(reports.with, skill), blind(reports.without, skill)];
@@ -165,24 +176,34 @@ export async function answerPick(home, id, n, choice, bin) {
     const result = verdict(o);
     if (!result) {
         await save(home, o);
-        return `Saved. Not decided yet: run case ${o.pick.cases.findIndex((x) => !x.choice) + 1} the same way. Do not say which side was which.`;
+        return `Saved. Not decided yet: run case ${o.pick.cases.findIndex((x) => !x.choice) + 1} the same way. ` +
+            "Do not say which side was which.";
     }
     o.pick.result = result;
     await save(home, o);
     const answered = o.pick.cases.filter((x) => x.choice);
     const { won } = pickTally(o.pick);
-    const tally = `the skill's side was picked in ${won} of ${answered.length} ${answered.length === 1 ? "case (one case only)" : "cases"}`;
+    const tally = `the skill's side was picked in ${won} of ${answered.length} ` +
+        `${answered.length === 1 ? "case (one case only)" : "cases"}`;
     const sides = answered.map((x) => `case ${o.pick.cases.indexOf(x) + 1} [${x.kind}]: the skill was ${x.withSide}, they picked ${x.choice}`);
     const reveal = `Tell the user the result and which side was which: ${sides.join("; ")}.`;
     if (result === "kept") {
         return [
             `Kept: ${tally}.`,
             reveal,
-            "Now show the draft in full and install it on their yes. If the skill pushes, deploys or sends anything outside this",
-            "machine, first add a line to it: on its first real run, tell the user it is the first real run before that step.",
+            "Now show the draft in full and install it on their yes. " +
+                "If the skill pushes, deploys or sends anything outside this",
+            "machine, first add a line to it: on its first real run, " +
+                "tell the user it is the first real run before that step.",
             `Then run: ${bin} offer answer ${id} yes --note "<name> at <path>"`,
         ].join("\n");
     }
-    const again = o.pick.round < MAX_ROUNDS ? `change it (revise the draft, then run ${bin} pick start ${id} once more) or drop it` : "drop it, or leave it for later";
-    return [`Not kept: ${tally}.`, reveal, `Install nothing. Ask the user: ${again}? On drop, run: ${bin} offer answer ${id} no`].join("\n");
+    const again = o.pick.round < MAX_ROUNDS
+        ? `change it (revise the draft, then run ${bin} pick start ${id} once more) or drop it`
+        : "drop it, or leave it for later";
+    return [
+        `Not kept: ${tally}.`,
+        reveal,
+        `Install nothing. Ask the user: ${again}? On drop, run: ${bin} offer answer ${id} no`,
+    ].join("\n");
 }

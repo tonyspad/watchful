@@ -15,10 +15,12 @@ import { basename, join } from "node:path";
 import { claudeProjectsDir } from "../transcript/index.js";
 import { isOff } from "../off/index.js";
 import { isHandoffFile } from "./handoff.js";
+import { plural } from "../util/text.js";
+import { DAY_MS } from "../util/time.js";
 /** A note older than this belongs to earlier work, and a /clear after it is an ordinary one. */
 export const RESUME_WINDOW_MS = 30 * 60_000;
 /** A new session reaches back further: the note may have been written the evening before. */
-export const START_WINDOW_MS = 24 * 60 * 60_000;
+export const START_WINDOW_MS = DAY_MS;
 /** The marker a handoff skill puts at the top of its resume file. */
 const RESUME_MARK = /RESUME POINT/;
 /** Files in `dir` whose name passes `keep` and that changed inside the window. A missing folder is empty. */
@@ -63,9 +65,9 @@ export async function findResumeNote(home, cwd, now = new Date(), projects, wind
 const age = (note, now) => {
     const minutes = Math.max(1, Math.round((now.getTime() - note.mtimeMs) / 60_000));
     if (minutes < 60)
-        return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
+        return `${plural(minutes, "minute")} ago`;
     const hours = Math.round(minutes / 60);
-    return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+    return `${plural(hours, "hour")} ago`;
 };
 /**
  * The line added to Claude's context. Kept short: it is paid for on every later call. The recap comes before
@@ -80,18 +82,23 @@ const resumeContext = (note, written = "just before this /clear") => `Watchful: 
 const resumeMessage = (note, written) => written
     ? `Watchful: found a handoff note from ${written} (${basename(note.path)}). Say go to pick it up.`
     : `Watchful: found your handoff note ${basename(note.path)}. Say go to pick it up.`;
+/** The SessionStart hook's input, read from its JSON. Undefined when it is not JSON. */
+export function startInput(raw) {
+    try {
+        return JSON.parse(raw);
+    }
+    catch {
+        return undefined;
+    }
+}
 /**
  * What a session start adds: nothing unless a fresh note exists, and nothing for a resumed or compacted session,
  * which already holds its context. Off means nothing (ADR-0029).
  */
 export async function resumePlan(home, raw, now = new Date(), projects) {
-    let input;
-    try {
-        input = JSON.parse(raw);
-    }
-    catch {
+    const input = startInput(raw);
+    if (input === undefined)
         return {};
-    }
     const fresh = input.source === "startup";
     if ((input.source !== "clear" && !fresh) || !input.cwd || (await isOff(home)))
         return {};

@@ -25,7 +25,8 @@ export async function keptSkills(offers, userHome = homedir()) {
         const path = note[2].replace(/^~(?=\/)/, userHome);
         const file = basename(path) === "SKILL.md" ? path : join(path, "SKILL.md");
         const text = await readFile(file, "utf8").catch(() => undefined);
-        // A missing file was reported in one week review already: the skill was renamed or deleted, and saying so every week would nag.
+        // A missing file was reported in one week review already: the skill was renamed or deleted, and saying so every
+        // week would nag.
         if (text === undefined && o.fileGone)
             continue;
         const description = /^description:\s*(.+)$/m.exec(text ?? "")?.[1] ?? "";
@@ -46,7 +47,7 @@ const loadsOf = (d, name) => Object.entries(d.skills).reduce((n, [k, v]) => (k =
 /** A bare ask: every content word is one of the skill's trigger words, and one of them names a task. */
 function bareAsk(k, text) {
     const cw = [...contentWords(text)];
-    return cw.length > 0 && cw.length <= BARE_ASK_WORDS && cw.every((w) => k.triggers.has(w)) && cw.some((w) => !isAckWord(w));
+    return (cw.length > 0 && cw.length <= BARE_ASK_WORDS && cw.every((w) => k.triggers.has(w)) && cw.some((w) => !isAckWord(w)));
 }
 /**
  * Whether a typed prompt asks for the skill (ADR-0047 item 3): it starts the routine the skill was offered for,
@@ -88,13 +89,16 @@ function useLines(u, now) {
     const head = `Skill kept since ${shortDay(k.at)}: ${k.name} (${where}).`;
     if (!k.words) {
         return [
-            `${head} Its file is gone from ${dirname(k.file)}, so Watchful has stopped counting it and will not list it again.`,
+            `${head} Its file is gone from ${dirname(k.file)}, ` +
+                "so Watchful has stopped counting it and will not list it again.",
             "  If you renamed it, its loads still show under the new name in the week's skills. Nothing to do.",
         ];
     }
     const old = now - Date.parse(k.at) >= LOOK_BACK_DAYS * DAY_MS;
     const of = `${plural(u.sessions, "session")} ${old ? `in the last ${LOOK_BACK_DAYS} days` : "since"}`;
-    const out = [`${head} ${u.usedIn ? `Loaded ${plural(u.loads, "time")}, in ${u.usedIn} of ${of}.` : `Not loaded in any of ${of}.`}`];
+    const out = [
+        `${head} ${u.usedIn ? `Loaded ${plural(u.loads, "time")}, in ${u.usedIn} of ${of}.` : `Not loaded in any of ${of}.`}`,
+    ];
     if (u.misses.length) {
         const last = u.misses[u.misses.length - 1];
         const day = last.at ? `, ${shortDay(last.at)}` : "";

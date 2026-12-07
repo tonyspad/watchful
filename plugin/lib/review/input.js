@@ -3,12 +3,15 @@
  * for that scope. No model call. The reviewer only reads, so every number it may need is put here. One session
  * is shown in full (each step with its outcome facts and Claude's closing message). A week is the short view of
  * every session plus 5 in full: the 1 with the largest context and 4 at random. A week also carries the lines
- * its reviewer digests into the report's three parts (ADR-0049): last week's habit and each rule in force, with their numbers before and since, then each
- * skill the user kept, with its loads and the prompts that asked for it and did not load it, then the week's one skill suggestion (ADR-0053 item 5), then the commits made
- * in folders its sessions shared (ADR-0048), then the week's risk lines per project and the file structure check (ADR-0054), then what followed Watchful's handoff notes (ADR-0052), then how often the week review was offered and taken up (ADR-0051). Both end with what saved reviews say (the user's marks, rules already
- * offered) and the lines the report must close on, and the ask is saved so the report can be joined to it later.
+ * its reviewer digests into the report's three parts (ADR-0049): last week's habit and each rule in force, with their
+ * numbers before and since, then each skill the user kept, with its loads and the prompts that asked for it and did not
+ * load it, then the week's one skill suggestion (ADR-0053 item 5), then the commits made in folders its sessions shared
+ * (ADR-0048), then the week's risk lines per project and the file structure check (ADR-0054), then what followed
+ * Watchful's handoff notes (ADR-0052), then how often the week review was offered and taken up (ADR-0051). Both end
+ * with what saved reviews say (the user's marks, rules already offered) and the lines the report must close on, and the
+ * ask is saved so the report can be joined to it later.
  */
-import { digestSession, digestWeek } from "../digest/index.js";
+import { digestSession, digestWeek, HEAVY_CONTEXT } from "../digest/index.js";
 import { renderFullSession, renderWeek } from "../digest/render.js";
 import { DAY_MS, localDay } from "../util/time.js";
 import { listOffers, readOffer, REVIEW_OFFER, save } from "../offers/index.js";
@@ -19,7 +22,7 @@ import { earliestKept, keptSkills, skillLines, skillUse } from "./kept.js";
 import { historyLines } from "./marks.js";
 import { auditFlags } from "../audit/log.js";
 import { riskLines } from "./risk.js";
-import { sharedLines } from "./shared.js";
+import { sharedLines } from "./cofolder.js";
 import { compareLines, weekStats } from "../digest/week.js";
 import { checkProjects, projectRoots, structureLines } from "./structure.js";
 import { skillSuggestion } from "./suggest.js";
@@ -29,8 +32,9 @@ const FULL_SESSION_TOKENS = 4_000;
 const AT_RANDOM = 4;
 const SESSION_ID = /^[0-9a-f]{6,}(-[0-9a-f]+)*$/i;
 /**
- * Read what was typed after `/watchful:review`. "week" anywhere asks for the week (`/watchful:week` sends it first); a word that looks like a
- * session id (6 or more hex characters) names a session; with neither, it is the session the command ran in.
+ * Read what was typed after `/watchful:review`. "week" anywhere asks for the week (`/watchful:week` sends it first); a
+ * word that looks like a session id (6 or more hex characters) names a session; with neither, it is the session the
+ * command ran in.
  * The words left over are the user's question for the reviewer.
  */
 export function reviewScope(asked) {
@@ -65,21 +69,27 @@ export function sample(sessions, random) {
         take(left[Math.floor(random() * left.length)], "picked at random");
     return out.sort((a, b) => (a.d.start ?? "").localeCompare(b.d.start ?? ""));
 }
-const HEAVY_CONTEXT = 200_000;
 /** A week with fewer sessions than this is not reviewed (ADR-0056 item 3): too little to count anything over. */
-export const MIN_WEEK_SESSIONS = 3;
-/** A review that cannot be written yet. Its message is the whole answer the user reads: what is missing, then the next step. */
+const MIN_WEEK_SESSIONS = 3;
+/**
+ * A review that cannot be written yet. Its message is the whole answer the user reads: what is missing, then the next
+ * step.
+ */
 export class NoReview extends Error {
 }
 const ONE_SESSION = "To review one session now, type /watchful:review inside it.";
 function notEnough(sessions, day) {
     const seen = sessions === 1 ? "there is 1" : `there are ${sessions}`;
     return [
-        `Watchful has not seen enough to review your week yet. A week review needs ${MIN_WEEK_SESSIONS} sessions you typed in, and ${seen} since ${day}.`,
+        "Watchful has not seen enough to review your week yet. " +
+            `A week review needs ${MIN_WEEK_SESSIONS} sessions you typed in, and ${seen} since ${day}.`,
         `Next: keep working with Claude, then type /watchful:week again in a few days. ${ONE_SESSION}`,
     ].join("\n");
 }
-/** What the user typed in a session, leaving out Watchful's own commands: a review asked for in an empty session has nothing to read. */
+/**
+ * What the user typed in a session, leaving out Watchful's own commands: a review asked for in an empty session has
+ * nothing to read.
+ */
 const ownWork = (d) => d.prompts.filter((p) => p.kind === "typed" || (p.kind === "command" && !p.local && !p.command?.startsWith("watchful:"))).length;
 /** The user called the de-risking part not useful this many times: it is left out from then on (ADR-0054 item 8). */
 const NOT_USEFUL_CUT = 2;
@@ -97,10 +107,10 @@ async function derisk(home, saved, weekStart, now, week) {
     return { lines: [...risk.lines, ...structure], fixes: risk.fixes };
 }
 /**
- * The follow-up block for a week: what earlier reviews gave and the skills the user kept (ADR-0047), counted
- * over sessions from before each one started, the one skill suggestion (ADR-0053 item 5), then the week's commits in shared folders (ADR-0048) and what
- * followed its handoff notes (ADR-0052). Reads
- * further back than the week only when something needs it.
+ * The follow-up block for a week: what earlier reviews gave and the skills the user kept (ADR-0047), counted over
+ * sessions from before each one started, the one skill suggestion (ADR-0053 item 5), then the week's commits in shared
+ * folders (ADR-0048) and what followed its handoff notes (ADR-0052). Reads further back than the week only when
+ * something needs it.
  */
 async function followUp(home, weekStart, now, week, files) {
     const saved = await loadReviews(home);
@@ -120,7 +130,15 @@ async function followUp(home, weekStart, now, week, files) {
     const notes = noteLines(await notesSince(home, weekStart, now), week);
     const suggestion = await skillSuggestion(offers, kept.map((k) => skillUse(k, sessions)), week, weekStart, now);
     const safety = await derisk(home, saved, weekStart, now, week);
-    const lines = [...openingLines(all, sessions), ...skillLines(kept, sessions, now), suggestion, ...shared, ...safety.lines, ...notes, ...offered];
+    const lines = [
+        ...openingLines(all, sessions),
+        ...skillLines(kept, sessions, now),
+        suggestion,
+        ...shared,
+        ...safety.lines,
+        ...notes,
+        ...offered,
+    ];
     const head = "Data points for the report. Digest them into its three parts; keep each number you use exact (ADR-0049):";
     const gone = kept.filter((k) => !k.words).map((k) => k.offer);
     return { lines: [[head, ...lines].join("\n")], fixes: safety.fixes, derisk: safety.lines.length > 0, gone };
@@ -140,7 +158,9 @@ async function weekInput(home, now, random, files, short = false) {
         compacted: week.sessions.filter((d) => d.compactions > 0).length,
         scored: full.map(({ d }) => d.sessionId),
     };
-    const scope = short ? `Scope: the week since ${day} (a short review: no session is shown in full, so score from the week's view alone)` : `Scope: the week since ${day}`;
+    const scope = short
+        ? `Scope: the week since ${day} (a short review: no session is shown in full, so score from the week's view alone)`
+        : `Scope: the week since ${day}`;
     const lines = [scope, ...opening.lines, ...compareLines(weekStats(week, now)), renderWeek(week)];
     const extra = { fixes: opening.fixes, derisk: opening.derisk, gone: opening.gone };
     if (!full.length)
@@ -152,13 +172,17 @@ async function weekInput(home, now, random, files, short = false) {
 }
 async function sessionInput(home, scope, current, files) {
     const id = scope.id ?? current;
-    if (!id)
+    if (!id) {
         throw new NoReview("No session to review. Next: type /watchful:review inside a session, or /watchful:week for your last 7 days.");
+    }
     const d = await digestSession(home, id, files).catch((e) => {
-        throw new NoReview(`${e.message} Next: type /watchful:review with nothing after it to review the session you are in, or /watchful:week for your last 7 days.`);
+        throw new NoReview(`${e.message} Next: type /watchful:review with nothing after it to review the session you are in, ` +
+            "or /watchful:week for your last 7 days.");
     });
     if (!scope.id && !ownWork(d)) {
-        throw new NoReview("Nothing has been asked of Claude in this session yet, so there is nothing to review.\nNext: work with Claude here first, then type /watchful:review. For your last 7 days, type /watchful:review week.");
+        throw new NoReview("Nothing has been asked of Claude in this session yet, so there is nothing to review.\n" +
+            "Next: work with Claude here first, then type /watchful:review. " +
+            "For your last 7 days, type /watchful:review week.");
     }
     const label = scope.id ? `Scope: session ${scope.id}` : "Scope: this session, still in progress";
     const numbers = {
@@ -176,12 +200,21 @@ async function sessionInput(home, scope, current, files) {
  */
 export async function reviewInput(home, asked, currentSession, now = new Date(), files, random = Math.random) {
     const scope = reviewScope(asked);
-    const built = scope.kind === "week" ? await weekInput(home, now, random, files, scope.short) : await sessionInput(home, scope, currentSession, files);
+    const built = scope.kind === "week"
+        ? await weekInput(home, now, random, files, scope.short)
+        : await sessionInput(home, scope, currentSession, files);
     const focus = scope.focus ? [`The user asked: ${scope.focus}`] : [];
     const history = await historyLines(home, scope.kind, built.derisk ? [DERISK_ASK] : []);
     if (currentSession) {
         const fixes = built.fixes?.length ? { fixes: built.fixes } : {};
-        await openReview(home, { at: now.toISOString(), sessionId: currentSession, scope: scope.kind, asked: scope.focus, numbers: built.numbers, ...fixes });
+        await openReview(home, {
+            at: now.toISOString(),
+            sessionId: currentSession,
+            scope: scope.kind,
+            asked: scope.focus,
+            numbers: built.numbers,
+            ...fixes,
+        });
         for (const id of built.gone ?? []) {
             const o = await readOffer(home, id);
             if (o)

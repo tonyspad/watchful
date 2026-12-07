@@ -5,6 +5,7 @@
  */
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
+import { HEAVY_CONTEXT } from "../digest/index.js";
 import { median, plural } from "../util/text.js";
 import { DAY_MS } from "../util/time.js";
 import { MEASURES } from "./report.js";
@@ -13,7 +14,6 @@ const ENOUGH_SESSIONS = 10;
 const BEFORE_DAYS = 7;
 /** How far back a week review reads, at most, to count what earlier reviews and kept skills need. */
 export const LOOK_BACK_DAYS = 28;
-const HEAVY_CONTEXT = 200_000;
 const WORDS_MATCHED = 3;
 export const verdictOn = (r, on) => r.verdicts?.find((v) => v.on === on);
 /** How many things the user typed in a session: prompts and their own slash commands. */
@@ -30,7 +30,9 @@ export function weekHabit(all, before) {
         return undefined;
     return { review: r, on: "habit", text, at: r.at, measure: r.report?.habitNumber, verdict: verdictOn(r, "habit") };
 }
-/** The folder a project rule belongs to; undefined for a rule in the user's own instructions, which reach every project. */
+/**
+ * The folder a project rule belongs to; undefined for a rule in the user's own instructions, which reach every project.
+ */
 function ruleProject(r, userHome) {
     const file = r.decision?.applied?.file ?? r.report?.rule?.file ?? "";
     if (file.startsWith("~/") || file.startsWith(join(userHome, ".claude")))
@@ -45,11 +47,22 @@ export function rulesInForce(all, userHome = homedir()) {
         const verdict = verdictOn(r, "rule");
         if (!rule || r.decision?.status !== "applied" || r.decision.applied?.undoneAt || verdict?.answer === "drop")
             continue;
-        out.push({ review: r, on: "rule", text: rule.text, at: r.decision.at, measure: r.report?.ruleNumber, project: ruleProject(r, userHome), verdict });
+        out.push({
+            review: r,
+            on: "rule",
+            text: rule.text,
+            at: r.decision.at,
+            measure: r.report?.ruleNumber,
+            project: ruleProject(r, userHome),
+            verdict,
+        });
     }
     return out.sort((a, b) => a.at.localeCompare(b.at));
 }
-/** What the user has not answered on yet: last week's habit (the one `before` asked about, when given), then each rule in force. */
+/**
+ * What the user has not answered on yet: last week's habit (the one `before` asked about, when given), then each rule
+ * in force.
+ */
 export function waiting(all, userHome = homedir(), before) {
     return [weekHabit(all, before), ...rulesInForce(all, userHome)].filter((t) => Boolean(t && !t.verdict));
 }
@@ -101,7 +114,8 @@ function numberLine(t, sessions) {
     const since = mine.filter((d) => started(d) >= at);
     const where = since.length ? ` (${mix(since)})` : "";
     const enough = since.length < ENOUGH_SESSIONS ? " Too few sessions since to tell yet." : "";
-    return `${reading(t.measure, before)} in the ${BEFORE_DAYS} days before, ${reading(t.measure, since, true)} since${where}.${enough}`;
+    return (`${reading(t.measure, before)} in the ${BEFORE_DAYS} days before, ` +
+        `${reading(t.measure, since, true)} since${where}.${enough}`);
 }
 /** The first words of the habit's quoted phrase that are long enough to search for; empty when it quotes nothing. */
 function habitWords(habit) {
@@ -118,7 +132,9 @@ export function saidIn(t, sessions) {
         return undefined;
     const at = Date.parse(t.at);
     const since = sessions.filter((d) => Date.parse(d.end ?? d.start ?? "") >= at);
-    const said = (d) => d.prompts.some((p) => p.kind === "typed" && Date.parse(p.at ?? d.end ?? "") >= at && words.every((w) => p.text.toLowerCase().includes(w)));
+    const said = (d) => d.prompts.some((p) => p.kind === "typed" &&
+        Date.parse(p.at ?? d.end ?? "") >= at &&
+        words.every((w) => p.text.toLowerCase().includes(w)));
     // The number line counts sessions started since; this counts every session typed in since. `carried` is the gap.
     const carried = since.filter((d) => Date.parse(d.start ?? d.end ?? "") < at).length;
     return { hits: since.filter(said).length, of: since.length, carried };
@@ -128,7 +144,9 @@ function habitLines(t, sessions) {
     const said = saidIn(t, sessions);
     const out = [`Last week's habit (${shortDay(t.at)}): ${t.text}`, `  Its number: ${numberLine(t, sessions)}`];
     if (said) {
-        const carried = said.carried ? ` (${said.carried} of them started before it, so the number above leaves them out)` : "";
+        const carried = said.carried
+            ? ` (${said.carried} of them started before it, so the number above leaves them out)`
+            : "";
         out.push(`  Your words turned up in at least ${said.hits} of ${plural(said.of, "session")} you typed in since${carried}.`);
     }
     out.push(t.verdict ? `  You said: ${t.verdict.answer}.` : "  Did you try it? Keep it, change it, or drop it?");

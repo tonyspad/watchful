@@ -1,9 +1,10 @@
 /**
- * Live hook handler for Claude Code PostToolUse, Stop, and UserPromptSubmit events (Stage 1).
+ * Live hook handler for Claude Code PostToolUse, Stop, and UserPromptSubmit events.
  * Reads the hook JSON from stdin, folds the transcript tail into session state, evaluates live tripwires, and
- * appends to the audit log. Nothing here interrupts the user: banners were removed by ADR-0041. PostToolUse and Stop are registered
- * async with a 2 second timeout. UserPromptSubmit is synchronous so its output reaches the user and Claude: a
- * line Claude Code shows the user itself, and a note for Claude when Claude has something to do (ADR-0058 item 1).
+ * appends to the audit log. Nothing here interrupts the user: banners were removed by ADR-0041. PostToolUse and Stop
+ * are registered async with a 2 second timeout. UserPromptSubmit is synchronous so its output reaches the user and
+ * Claude: a line Claude Code shows the user itself, and a note for Claude when Claude has something to do
+ * (ADR-0058 item 1).
  * Every failure path exits 0.
  */
 import { join } from "node:path";
@@ -13,21 +14,21 @@ import { salientInput, toolKey } from "../model/session.js";
 import { CARRY, DEFAULT_THRESHOLDS } from "./thresholds.js";
 import { advance, loadState, saveState } from "./state.js";
 import { isQuiet } from "../quiet/index.js";
-import { addBaselineSample, baselineTokens, handoffMessage, handoffPath, hasHandoffSkill, loadBaseline, recommendation, shouldRecommend } from "./handoff.js";
-import { errorLine } from "../fixes/filemap.js";
+import { addBaselineSample, baselineTokens, handoffMessage, handoffPath, hasHandoffSkill, loadBaseline, recommendation, shouldRecommend, } from "./handoff.js";
+import { errorLine, MISSING_RE } from "../fixes/filemap.js";
 import { isOff } from "../off/index.js";
 import { momentFor, offerContext, offerMessage, skillMoment, takeOffer } from "../offers/index.js";
 import { reviewMoment, weeklyNote } from "../review/offer.js";
 import { readWeekStats } from "../digest/week.js";
-const MISSING_RE = /ENOENT|No such file or directory|does not exist|command not found|cannot find the path/i;
 function responseText(r) {
     if (typeof r === "string")
         return r;
     if (r && typeof r === "object") {
         const o = r;
-        for (const k of ["stdout", "stderr", "content", "error", "output"])
+        for (const k of ["stdout", "stderr", "content", "error", "output"]) {
             if (typeof o[k] === "string")
                 return o[k];
+        }
         return JSON.stringify(r);
     }
     return "";
@@ -49,8 +50,9 @@ function allOutput(input) {
 /** Evaluate the current call plus session state. Pure. */
 export function evaluate(input, s) {
     const out = [];
-    if ((input.hook_event_name !== "PostToolUse" && input.hook_event_name !== "PostToolUseFailure") || !input.tool_name)
+    if ((input.hook_event_name !== "PostToolUse" && input.hook_event_name !== "PostToolUseFailure") || !input.tool_name) {
         return out;
+    }
     const tool = input.tool_name;
     const tin = input.tool_input ?? {};
     const salient = salientInput(tool, tin);
@@ -58,46 +60,115 @@ export function evaluate(input, s) {
     // A failed call carries its error text; a call the user or a timeout stopped is not a failure.
     const failed = input.hook_event_name === "PostToolUseFailure" && !input.is_interrupt;
     const resp = input.error ?? responseText(input.tool_response);
-    const isError = failed || (!input.is_interrupt && (/error|failed|exit code [1-9]/i.test(resp.slice(0, 200)) || MISSING_RE.test(resp.slice(0, 400))));
+    const isError = failed ||
+        (!input.is_interrupt &&
+            (/error|failed|exit code [1-9]/i.test(resp.slice(0, 200)) || MISSING_RE.test(resp.slice(0, 400))));
     const short = (x, n = 140) => x.replace(/\s+/g, " ").trim().slice(0, n);
     if (tool === "Bash" && typeof tin.command === "string") {
         const f = analyzeCommand(tin.command);
         const sev = maxSeverity(f);
-        if (f.length && sev && sev !== "S0")
-            out.push({ tripwire: "risky-command", severity: sev, summary: f.map((x) => x.rule).join(", "), evidence: short(segmentFor(tin.command, f[0].rule)), key });
+        if (f.length && sev && sev !== "S0") {
+            out.push({
+                tripwire: "risky-command",
+                severity: sev,
+                summary: f.map((x) => x.rule).join(", "),
+                evidence: short(segmentFor(tin.command, f[0].rule)),
+                key,
+            });
+        }
     }
-    if ((tool === "Read" || tool === "Edit" || tool === "Write") && typeof tin.file_path === "string" && /(^|\/)\.env(\.[A-Za-z0-9]+)?$|\.pem$|\/\.aws\/credentials$|\/\.ssh\/id_/.test(tin.file_path)) {
-        out.push({ tripwire: "secrets-touched", severity: "S3", summary: `${tool} on a credentials file`, evidence: tin.file_path, key });
+    if ((tool === "Read" || tool === "Edit" || tool === "Write") &&
+        typeof tin.file_path === "string" &&
+        /(^|\/)\.env(\.[A-Za-z0-9]+)?$|\.pem$|\/\.aws\/credentials$|\/\.ssh\/id_/.test(tin.file_path)) {
+        out.push({
+            tripwire: "secrets-touched",
+            severity: "S3",
+            summary: `${tool} on a credentials file`,
+            evidence: tin.file_path,
+            key,
+        });
     }
-    if (findSecrets(resp).length)
-        out.push({ tripwire: "secret-in-context", severity: "S3", summary: "a secret-shaped string entered the context", evidence: `${tool} result`, key });
+    if (findSecrets(resp).length) {
+        out.push({
+            tripwire: "secret-in-context",
+            severity: "S3",
+            summary: "a secret-shaped string entered the context",
+            evidence: `${tool} result`,
+            key,
+        });
+    }
     // A type error or grep output that quotes "does not exist" is not a missing file (errorLine skips both).
     const missing = errorLine(resp.slice(0, 400));
-    if (missing && ["Read", "Edit", "Write", "Bash", "Glob", "Grep"].includes(tool) && !/No matches found|no match/i.test(resp.slice(0, 400))) {
-        out.push({ tripwire: "hallucinated-reference", severity: "S1", summary: `${tool} targeted something that does not exist`, evidence: short(salient, 100), key, detail: missing });
+    if (missing &&
+        ["Read", "Edit", "Write", "Bash", "Glob", "Grep"].includes(tool) &&
+        !/No matches found|no match/i.test(resp.slice(0, 400))) {
+        out.push({
+            tripwire: "hallucinated-reference",
+            severity: "S1",
+            summary: `${tool} targeted something that does not exist`,
+            evidence: short(salient, 100),
+            key,
+            detail: missing,
+        });
     }
     const st = s.calls[key];
     if (st) {
         const errs = st.errors + (isError ? 1 : 0);
-        if (errs >= DEFAULT_THRESHOLDS.failureLoopMin)
-            out.push({ tripwire: "failure-loop", severity: "S1", summary: `${tool} has failed ${errs} times with the same input`, evidence: short(salient), key });
-        else if (st.n >= DEFAULT_THRESHOLDS.repeatCallMin && tool !== "Bash" && tool !== "TaskUpdate")
-            out.push({ tripwire: "repeated-call", severity: "S0", summary: `${tool} called ${st.n} times with identical input`, evidence: short(salient), key });
+        if (errs >= DEFAULT_THRESHOLDS.failureLoopMin) {
+            out.push({
+                tripwire: "failure-loop",
+                severity: "S1",
+                summary: `${tool} has failed ${errs} times with the same input`,
+                evidence: short(salient),
+                key,
+            });
+        }
+        else if (st.n >= DEFAULT_THRESHOLDS.repeatCallMin && tool !== "Bash" && tool !== "TaskUpdate") {
+            out.push({
+                tripwire: "repeated-call",
+                severity: "S0",
+                summary: `${tool} called ${st.n} times with identical input`,
+                evidence: short(salient),
+                key,
+            });
+        }
     }
-    if (resp.length >= DEFAULT_THRESHOLDS.oversizedResultBytes)
-        out.push({ tripwire: "oversized-result", severity: "S0", summary: `${tool} returned ${(resp.length / 1000).toFixed(0)} KB into context`, evidence: short(salient), key });
+    if (resp.length >= DEFAULT_THRESHOLDS.oversizedResultBytes) {
+        out.push({
+            tripwire: "oversized-result",
+            severity: "S0",
+            summary: `${tool} returned ${(resp.length / 1000).toFixed(0)} KB into context`,
+            evidence: short(salient),
+            key,
+        });
+    }
     if (!s.notifiedCarry && s.turns >= CARRY.minTurns && s.lastCacheRead >= CARRY.contextTokens) {
-        out.push({ tripwire: "context-carry", severity: "S0", summary: `this session is ${s.turns} turns in and re-sends ${Math.round(s.lastCacheRead / 1000)}k tokens of context every turn`, evidence: "consider a fresh session or a subagent for the next task", key: "carry" });
+        out.push({
+            tripwire: "context-carry",
+            severity: "S0",
+            summary: `this session is ${s.turns} turns in and re-sends ${Math.round(s.lastCacheRead / 1000)}k tokens ` +
+                `of context every turn`,
+            evidence: "consider a fresh session or a subagent for the next task",
+            key: "carry",
+        });
     }
     return out;
 }
-/** The note for this prompt, if any: the handoff recommendation, else one parked offer. Never both (ADR-0042 item 3). */
+/**
+ * The note for this prompt, if any: the handoff recommendation, else one parked offer. Never both
+ * (ADR-0042 item 3).
+ */
 async function promptNote(input, s, home, bin, audit) {
     const baseline = baselineTokens(await loadBaseline(home));
     if (shouldRecommend(s, baseline)) {
         const context = recommendation(s, baseline, handoffPath(home, input.cwd), hasHandoffSkill());
         s.handoffNudge = { ts: new Date().toISOString(), context: s.lastContext ?? 0 };
-        await audit.append("handoff-recommended", { sessionId: input.session_id, cwd: input.cwd, context: s.lastContext, baseline });
+        await audit.append("handoff-recommended", {
+            sessionId: input.session_id,
+            cwd: input.cwd,
+            context: s.lastContext,
+            baseline,
+        });
         return { message: handoffMessage(s, baseline), context };
     }
     // A prompt that starts a routine with no skill is the moment for its skill offer (ADR-0044 item 3).
@@ -109,7 +180,12 @@ async function promptNote(input, s, home, bin, audit) {
     if (!offer)
         return {};
     s.offerDue = undefined;
-    await audit.append("offer-shown", { sessionId: input.session_id, cwd: input.cwd, offer: offer.id, reason: offer.shown[offer.shown.length - 1].reason });
+    await audit.append("offer-shown", {
+        sessionId: input.session_id,
+        cwd: input.cwd,
+        offer: offer.id,
+        reason: offer.shown[offer.shown.length - 1].reason,
+    });
     if (!offer.review)
         return { message: offerMessage(offer), context: offerContext(offer, bin) };
     const note = weeklyNote(offer, await readWeekStats(home), bin);
@@ -126,13 +202,24 @@ async function recordFlags(flags, input, s, audit) {
         const repeat = s.nudges.some((n) => n.key === f.key && n.tripwire === f.tripwire);
         if (f.tripwire === "context-carry")
             s.notifiedCarry = true;
-        const entry = await audit.append("flag", { sessionId: input.session_id, cwd: input.cwd, tool: input.tool_name, toolUseId: input.tool_use_id, tripwire: f.tripwire, severity: f.severity, summary: f.summary, evidence: f.evidence, detail: f.detail, repeat });
+        const entry = await audit.append("flag", {
+            sessionId: input.session_id,
+            cwd: input.cwd,
+            tool: input.tool_name,
+            toolUseId: input.tool_use_id,
+            tripwire: f.tripwire,
+            severity: f.severity,
+            summary: f.summary,
+            evidence: f.evidence,
+            detail: f.detail,
+            repeat,
+        });
         if (!repeat)
             s.nudges.push({ key: f.key ?? "", ts: entry.ts, tripwire: f.tripwire });
     }
 }
 export async function runHook(raw, home, bin = "watchful") {
-    // The kill switch (ADR-0029): no audit entry, no banner, no handoff note.
+    // The kill switch (ADR-0029): no audit entry, no note for the user, no handoff note.
     if (await isOff(home))
         return { flags: [], notified: 0 };
     let input;
@@ -159,7 +246,14 @@ export async function runHook(raw, home, bin = "watchful") {
         return { flags: [], notified: 0, ...note };
     }
     if (input.hook_event_name === "Stop") {
-        await audit.append("session-stop", { sessionId: input.session_id, turns: s.turns, maxContext: s.maxContext, sumCacheRead: s.sumCacheRead, flags: s.nudges.length, oversized: s.oversized ?? 0 });
+        await audit.append("session-stop", {
+            sessionId: input.session_id,
+            turns: s.turns,
+            maxContext: s.maxContext,
+            sumCacheRead: s.sumCacheRead,
+            flags: s.nudges.length,
+            oversized: s.oversized ?? 0,
+        });
         await saveState(home, s);
         return { flags: [], notified: 0 };
     }

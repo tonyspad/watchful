@@ -20,7 +20,19 @@ export async function loadState(home, sessionId, transcriptPath) {
     catch {
         /* fresh */
     }
-    return { sessionId, transcriptPath, offset: 0, turns: 0, lastCacheRead: 0, maxContext: 0, sumCacheRead: 0, calls: {}, nudges: [], notifiedCarry: false, updatedAt: new Date().toISOString() };
+    return {
+        sessionId,
+        transcriptPath,
+        offset: 0,
+        turns: 0,
+        lastCacheRead: 0,
+        maxContext: 0,
+        sumCacheRead: 0,
+        calls: {},
+        nudges: [],
+        notifiedCarry: false,
+        updatedAt: new Date().toISOString(),
+    };
 }
 export async function saveState(home, s) {
     s.updatedAt = new Date().toISOString();

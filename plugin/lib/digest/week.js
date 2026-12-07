@@ -7,8 +7,7 @@ import { join } from "node:path";
 import { readJsonOr, writeAtomic } from "../util/fs.js";
 import { plural } from "../util/text.js";
 import { DAY_MS, localDay } from "../util/time.js";
-/** A session counts as past this when its context peaked at or above it. The same bar as the week header. */
-const HEAVY_CONTEXT = 200_000;
+import { HEAVY_CONTEXT } from "./index.js";
 /** A session is open from each prompt until this long after Claude's last message for it. */
 const OPEN_TAIL_MS = 30 * 60_000;
 /** Projects and models listed by name; the rest are counted in one closing line. */
@@ -117,11 +116,13 @@ export function compareLines(st) {
     if (st.projects.length > 1) {
         lines.push("Per project (tokens are what Claude read and wrote):");
         for (const p of st.projects.slice(0, TOP_PROJECTS)) {
-            lines.push(`- ${p.name}: ${plural(p.sessions, "session")}, ${k(p.tokens)} tokens (${share(p.tokens, st.tokens)}), ${p.heavy} past ${k(HEAVY_CONTEXT)}`);
+            lines.push(`- ${p.name}: ${plural(p.sessions, "session")}, ${k(p.tokens)} tokens (${share(p.tokens, st.tokens)}), ` +
+                `${p.heavy} past ${k(HEAVY_CONTEXT)}`);
         }
         const rest = st.projects.slice(TOP_PROJECTS);
-        if (rest.length)
+        if (rest.length) {
             lines.push(`- and ${plural(rest.length, "more project")}: ${plural(rest.reduce((a, p) => a + p.sessions, 0), "session")}`);
+        }
     }
     if (st.atOnce >= 2) {
         lines.push(`Open at once: up to ${st.atOnce} sessions at the same time; 2 or more on ${plural(st.daysAtOnce, "day")}.`);
@@ -131,7 +132,8 @@ export function compareLines(st) {
         lines.push("Per model (counts only; which model to use is the user's call):");
         for (const m of used.slice(0, TOP_MODELS)) {
             const before = m.before === undefined ? "" : `; the week before: ${k(m.before)}`;
-            lines.push(`- ${shortModel(m.model)}: ${plural(m.sessions, "session")}, ${m.calls.toLocaleString("en-US")} calls, ${k(m.tokens)} tokens (${share(m.tokens, st.tokens)})${before}`);
+            lines.push(`- ${shortModel(m.model)}: ${plural(m.sessions, "session")}, ${m.calls.toLocaleString("en-US")} calls, ` +
+                `${k(m.tokens)} tokens (${share(m.tokens, st.tokens)})${before}`);
         }
     }
     return lines;
@@ -144,11 +146,16 @@ export function noteNumbers(st) {
     if (st.atOnce >= 2)
         parts.push(`up to ${st.atOnce} open at once`);
     const top = st.projects[0];
-    if (top && st.projects.length > 1 && st.tokens)
+    if (top && st.projects.length > 1 && st.tokens) {
         parts.push(`${top.name} used ${share(top.tokens, st.tokens)} of the tokens`);
+    }
     const used = st.models.filter((m) => m.sessions && st.tokens);
-    if (used.length > 1)
-        parts.push(`by model: ${used.slice(0, TOP_MODELS).map((m) => `${shortModel(m.model)} ${share(m.tokens, st.tokens)}`).join(", ")}`);
+    if (used.length > 1) {
+        parts.push(`by model: ${used
+            .slice(0, TOP_MODELS)
+            .map((m) => `${shortModel(m.model)} ${share(m.tokens, st.tokens)}`)
+            .join(", ")}`);
+    }
     return `${parts.join("; ")}.`;
 }
 const statsPath = (home) => join(home, "week.json");

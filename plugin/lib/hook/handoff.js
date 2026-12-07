@@ -79,10 +79,12 @@ export function writesHandoff(tool, input) {
         return typeof input.file_path === "string" && isHandoffFile(input.file_path);
     return tool === "Bash" && typeof input.command === "string" && SHELL_WRITE.test(input.command);
 }
+/** 62k, 3.7M. */
 const kTokens = (n) => (n >= 1_000_000 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1000)}k`);
 /** The line the user is shown directly when the recommendation fires (ADR-0058 item 1). */
 export function handoffMessage(s, baseline) {
-    return `Watchful: this session re-sends about ${kTokens(s.lastContext ?? 0)} tokens on every call; a fresh session starts near ${kTokens(baseline)}. Claude will suggest a handoff note or a /compact line.`;
+    return (`Watchful: this session re-sends about ${kTokens(s.lastContext ?? 0)} tokens on every call; ` +
+        `a fresh session starts near ${kTokens(baseline)}. Claude will suggest a handoff note or a /compact line.`);
 }
 /**
  * The note added to Claude's context. Short: it is paid for on every later call. Two branches (ADR-0052 item 3):
@@ -90,7 +92,7 @@ export function handoffMessage(s, baseline) {
  * at the end of it.
  */
 export function recommendation(s, baseline, path, skill = false) {
-    const k = (n) => (n >= 1_000_000 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1000)}k`);
+    const k = kTokens;
     const ctx = s.lastContext ?? 0;
     const perRequest = Math.max(1, Math.round((s.apiCalls ?? s.turns) / Math.max(1, s.userMessages ?? 1)));
     const saving = (ctx - baseline) * perRequest;
@@ -100,7 +102,8 @@ export function recommendation(s, baseline, path, skill = false) {
         `If the user's message starts a new task, open your reply with a short recommendation:`,
         skill
             ? `use the handoff skill to write a note, then /clear and say go; Watchful points the new session at it.`
-            : `write a handoff note (goal, decisions, open tasks, key files) to ${path}, then /clear and say go; Watchful points the new session at it.`,
+            : `write a handoff note (goal, decisions, open tasks, key files) to ${path}, ` +
+                `then /clear and say go; Watchful points the new session at it.`,
         `Write it only if they agree.`,
         `If it continues the current task, do the work, then end with one line starting "Watchful:":`,
         `a /compact line to type, naming what to keep (goal, decisions, files).`,

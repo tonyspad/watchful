@@ -16,5 +16,9 @@ function priceFor(model) {
 }
 export function usd(tokens, model) {
     const p = priceFor(model);
-    return ((tokens.input ?? 0) * p.input + (tokens.output ?? 0) * p.output + (tokens.cacheWrite ?? 0) * p.cacheWrite + (tokens.cacheRead ?? 0) * p.cacheRead) / 1e6;
+    return (((tokens.input ?? 0) * p.input +
+        (tokens.output ?? 0) * p.output +
+        (tokens.cacheWrite ?? 0) * p.cacheWrite +
+        (tokens.cacheRead ?? 0) * p.cacheRead) /
+        1e6);
 }

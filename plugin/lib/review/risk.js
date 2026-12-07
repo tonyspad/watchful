@@ -13,7 +13,9 @@ import { isTemporary, missedPath } from "../fixes/filemap.js";
 import { repoRoot } from "../util/repo.js";
 import { clip, plural, pushTo, tilde } from "../util/text.js";
 import { shortDay } from "./changes.js";
-/** A folder appears once this many files were not found in it in the week: 4 a day is ordinary work (ADR-0054 item 2). */
+/**
+ * A folder appears once this many files were not found in it in the week: 4 a day is ordinary work (ADR-0054 item 2).
+ */
 export const MIN_MISSES = 5;
 const MAX_LINES = 3;
 const MAX_PROJECTS = 2;
@@ -116,12 +118,15 @@ function projectLines(root, flags, userHome) {
         if (folder)
             pushTo(byFolder, folder, f);
     }
-    const [top] = [...byFolder.entries()].filter(([, fs]) => fs.length >= MIN_MISSES).sort((a, b) => b[1].length - a[1].length);
+    const [top] = [...byFolder.entries()]
+        .filter(([, fs]) => fs.length >= MIN_MISSES)
+        .sort((a, b) => b[1].length - a[1].length);
     if (top) {
         const where = within(root, top[0]) ? relative(root, top[0]) || "the top folder" : tilde(top[0], userHome);
         const last = top[1][top[1].length - 1];
         const name = basename(missedPath(last.detail ?? "") ?? "");
-        lines.push(`  Claude reached for ${top[1].length} files that are not in ${where}. The latest (${shortDay(last.ts)}): ${name}`);
+        lines.push(`  Claude reached for ${top[1].length} files that are not in ${where}. ` +
+            `The latest (${shortDay(last.ts)}): ${name}`);
     }
     const missing = top ? { folder: top[0], flags: top[1] } : undefined;
     return { root, lines, secrets: found.filter((x) => x.kind === "secret"), missing };
@@ -137,14 +142,27 @@ async function fixesFor(home, p, opts) {
     if (p.secrets.length) {
         const plan = await askRulesFor(SECRET_RULES, opts);
         if (plan.lines.length && !answered(earlier, "ask-rules", plan.file)) {
-            out.push({ kind: "ask-rules", project: basename(p.root), file: plan.file, lines: plan.lines, patterns: SECRET_RULES });
+            out.push({
+                kind: "ask-rules",
+                project: basename(p.root),
+                file: plan.file,
+                lines: plan.lines,
+                patterns: SECRET_RULES,
+            });
         }
     }
     if (p.missing) {
         const plan = await fileMapFor(home, p.missing.flags, p.root, opts);
         if (plan.lines.length && plan.after !== plan.before && !answered(earlier, "file-map", plan.file)) {
             const flags = p.missing.flags.map((f) => f.hash);
-            out.push({ kind: "file-map", project: basename(p.root), file: plan.file, lines: plan.lines, root: p.root, flags });
+            out.push({
+                kind: "file-map",
+                project: basename(p.root),
+                file: plan.file,
+                lines: plan.lines,
+                root: p.root,
+                flags,
+            });
         }
     }
     return out;
@@ -154,9 +172,11 @@ function fixLine(f, userHome) {
     const file = tilde(f.file, userHome);
     const how = `To add it: /watchful:mark yes to fix ${f.n}`;
     if (f.kind === "ask-rules") {
-        return `  To fix (fix ${f.n}): make Claude ask before it reads a file that holds keys (${plural(f.lines.length, "rule")} in ${file}). ${how}`;
+        return (`  To fix (fix ${f.n}): make Claude ask before it reads a file that holds keys ` +
+            `(${plural(f.lines.length, "rule")} in ${file}). ${how}`);
     }
-    return `  To fix (fix ${f.n}): add a file map to ${file}, ${plural(f.lines.length, "line")}, starting: ${f.lines[0].replace(/^- /, "")} ${how}`;
+    return (`  To fix (fix ${f.n}): add a file map to ${file}, ${plural(f.lines.length, "line")}, ` +
+        `starting: ${f.lines[0].replace(/^- /, "")} ${how}`);
 }
 /**
  * The week's risk lines, for the 2 projects with the most to say, 3 lines each, then the fixes on offer. A

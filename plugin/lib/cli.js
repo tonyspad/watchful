@@ -10,7 +10,7 @@ import { resumePlan } from "./hook/resume.js";
 import { sweepPlan } from "./hook/sweep.js";
 import { firstRun, scanAndSave, sessionStart } from "./firstrun/index.js";
 import { AuditLog } from "./audit/log.js";
-import { watchfulHome } from "./config/index.js";
+import { watchfulHome } from "./util/home.js";
 import { undoPageFix } from "./fixes/index.js";
 import { pageFixes } from "./fixes/saved.js";
 import { quiet } from "./quiet/index.js";
@@ -23,7 +23,7 @@ import { markReview, pickReview, undoable, undoableFixes, undoRule } from "./rev
 import { loadReviews, saveReports } from "./review/store.js";
 import { reviewPage } from "./review/page.js";
 import { renderReviewPage } from "./review/render.js";
-import { answerOffer, askSkill, listOffers, park, renderOffers } from "./offers/index.js";
+import { answerOffer, askSkill, listOffers, park, renderOffers, } from "./offers/index.js";
 import { setReview } from "./review/offer.js";
 import { addPair, answerPick, PAIR_SEPARATOR, startPick } from "./offers/pick.js";
 import { offMessage, turnOff, turnOn } from "./off/index.js";
@@ -40,7 +40,8 @@ async function cmdScan(args) {
     if (args.includes("--quiet"))
         return;
     const secs = ((Date.now() - started) / 1000).toFixed(1);
-    const skills = r.skillCandidates.slice(0, 6).map((c) => `  ${c.name.padEnd(36)} ${String(c.occurrences).padStart(3)} runs  ${String(c.sessions).padStart(3)} sessions  ${c.kind}${c.existing ? `  (covered by ${c.existing})` : ""}`);
+    const skills = r.skillCandidates.slice(0, 6).map((c) => `  ${c.name.padEnd(36)} ${String(c.occurrences).padStart(3)} runs  ` +
+        `${String(c.sessions).padStart(3)} sessions  ${c.kind}${c.existing ? `  (covered by ${c.existing})` : ""}`);
     console.log([
         `watchful scan: last ${days} days, ${r.corpus.files} files, ${r.corpus.sessions} sessions, ${secs}s (read-only)`,
         ``,
@@ -63,12 +64,14 @@ async function cmdUndo(id) {
     const reviews = await loadReviews(home);
     for (const r of undoable(reviews))
         saved.push(`  ${r.id}  rule from a review: ${r.decision.applied.file}`);
-    for (const { id: fix, fix: f } of undoableFixes(reviews))
+    for (const { id: fix, fix: f } of undoableFixes(reviews)) {
         saved.push(`  ${fix}  fix from a review: ${f.applied.file}`);
+    }
     const head = id ? `No saved fix has the id ${id}.` : "Which one? Run /watchful:undo <id>.";
     if (saved.length)
         return `${head}\n${saved.join("\n")}`;
-    return "There is no saved fix to undo. Watchful saves one when you say yes to a rule or a fix in a review. To get a review: /watchful:week";
+    return "There is no saved fix to undo. Watchful saves one when you say yes to a rule or a fix in a review. " +
+        "To get a review: /watchful:week";
 }
 /**
  * `/watchful:feedback <text>`: save it as one note. The skill sends the text on stdin through a quoted heredoc,
@@ -83,7 +86,8 @@ async function cmdNote(args) {
     if (!text)
         return "Nothing to save. Type your feedback after the command: /watchful:feedback <what you think>";
     if (!(await logFeedback(watchfulHome(), { kind: "note", text }))) {
-        return `Your feedback was not saved: Watchful could not write to ${watchfulHome()}. Next: check that folder exists and is yours to write to, then send it again.`;
+        return `Your feedback was not saved: Watchful could not write to ${watchfulHome()}. ` +
+            "Next: check that folder exists and is yours to write to, then send it again.";
     }
     return "Thanks. Saved on this machine. /watchful:share puts it in the file you send.";
 }
@@ -102,8 +106,9 @@ async function cmdSessionStart() {
         }
         const resume = await resumePlan(home, raw);
         const sweep = await sweepPlan(home, raw);
-        if (sweep.moved)
+        if (sweep.moved) {
             await new AuditLog(join(home, "audit")).append("handoff-swept", { cwd: sweep.cwd, count: sweep.moved });
+        }
         const message = [plan.message, resume.message, sweep.message].filter(Boolean).join("\n");
         const out = {};
         if (message)
@@ -142,10 +147,15 @@ async function cmdAudit(args) {
     const log = new AuditLog(join(watchfulHome(), "audit"));
     if (args[0] === "verify") {
         const v = await log.verify();
-        if (!v.entries && v.broken === null)
-            console.log("The audit log is empty: nothing has been logged yet. Watchful adds an entry when it flags something Claude ran or shows an offer.");
-        else
-            console.log(v.broken === null ? `audit chain intact: ${v.entries} entries` : `audit chain BROKEN at seq ${v.broken} (${v.entries} entries verified before it)`);
+        if (!v.entries && v.broken === null) {
+            console.log("The audit log is empty: nothing has been logged yet. " +
+                "Watchful adds an entry when it flags something Claude ran or shows an offer.");
+        }
+        else {
+            console.log(v.broken === null
+                ? `audit chain intact: ${v.entries} entries`
+                : `audit chain BROKEN at seq ${v.broken} (${v.entries} entries verified before it)`);
+        }
         return;
     }
     console.log("usage: watchful audit verify");
@@ -154,8 +164,9 @@ async function cmdAudit(args) {
 async function cmdDigest(args) {
     const id = flagValue(args, "--session");
     const since = flagValue(args, "--since");
-    if (!id && !args.includes("--week") && !since)
+    if (!id && !args.includes("--week") && !since) {
         return "usage: watchful digest --session <id> | --week [--since YYYY-MM-DD]";
+    }
     let text;
     if (id)
         text = renderSession(await digestSession(watchfulHome(), id));
@@ -171,7 +182,9 @@ async function cmdReviewSave(args) {
     const gained = await saveReports(watchfulHome(), id ? [id] : []);
     if (!gained.length)
         return "No new review to save. One is saved after /watchful:review finishes its report.";
-    return gained.map((r) => `Saved review ${r.id} (${r.scope}, ${r.report.format}, ${r.report.scores.length} scores).`).join("\n");
+    return gained
+        .map((r) => `Saved review ${r.id} (${r.scope}, ${r.report.format}, ${r.report.scores.length} scores).`)
+        .join("\n");
 }
 /**
  * `/watchful:review`'s input. Its only caller is that command, so each one is one review asked for; the user's
@@ -185,8 +198,10 @@ async function cmdReviewInput(args) {
         // `/watchful:week` is the review with "week" in front. A setting word alone saves the setting and reviews nothing.
         const week = args.includes("--week");
         const setting = week ? await weekSetting(home, typed) : undefined;
-        if (setting)
-            return `${setting}\n\nThere is nothing to review. Reply with the line above exactly as written, and nothing else.`;
+        if (setting) {
+            return `${setting}\n\nThere is nothing to review. ` +
+                "Reply with the line above exactly as written, and nothing else.";
+        }
         const asked = week ? `week ${typed}` : typed;
         await saveReports(home).catch(() => undefined);
         const text = await reviewInput(home, asked, flagValue(args, "--session"));
@@ -194,7 +209,10 @@ async function cmdReviewInput(args) {
         return text;
     }
     catch (e) {
-        const said = e instanceof NoReview ? e.message : `Watchful could not build the review: ${e.message}\nNext: try /watchful:review again. If it keeps failing, type /watchful:feedback and say what you saw.`;
+        const said = e instanceof NoReview
+            ? e.message
+            : `Watchful could not build the review: ${e.message}\n` +
+                "Next: try /watchful:review again. If it keeps failing, type /watchful:feedback and say what you saw.";
         return `${said}\n\nThere is nothing to review. Reply with the lines above exactly as written, and nothing else.`;
     }
 }
@@ -237,14 +255,29 @@ async function cmdMark(args) {
     const r = pickReview(all, undefined, sessionId);
     if (!r?.report)
         return "There is no saved review to mark yet. Run /watchful:review first.";
-    const open = waiting(all.filter((x) => x.report), undefined, r.scope === "week" ? r : undefined).map((t) => `  review ${t.review.id}, ${t.on}: ${t.text}`);
-    const asks = open.length ? ["", "A keep, change or drop can be saved on these (only the ones the user's words cover):", ...open] : [];
-    const fixes = (r.fixes ?? []).filter((f) => !f.answer).map((f) => `  fix ${f.n}: ${f.kind} for ${f.project}, ${f.file}`);
-    if (fixes.length)
+    const open = waiting(all.filter((x) => x.report), undefined, r.scope === "week" ? r : undefined)
+        .map((t) => `  review ${t.review.id}, ${t.on}: ${t.text}`);
+    const asks = open.length
+        ? ["", "A keep, change or drop can be saved on these (only the ones the user's words cover):", ...open]
+        : [];
+    const fixes = (r.fixes ?? [])
+        .filter((f) => !f.answer)
+        .map((f) => `  fix ${f.n}: ${f.kind} for ${f.project}, ${f.file}`);
+    if (fixes.length) {
         asks.push("", "A yes or no can be saved on these fixes (only the ones the user's words cover):", ...fixes);
-    const verdict = { review: "<id from the list above>", on: "habit", answer: "keep", tried: true, why: "<their words>" };
+    }
+    const verdict = {
+        review: "<id from the list above>",
+        on: "habit",
+        answer: "keep",
+        tried: true,
+        why: "<their words>",
+    };
     const marked = r.marks ? `marked ${localDay(new Date(r.marks.at))}; new marks are added to those` : "not marked yet";
-    const more = { ...(open.length ? { verdicts: [verdict] } : {}), ...(fixes.length ? { fixes: [{ n: 1, answer: "yes" }] } : {}) };
+    const more = {
+        ...(open.length ? { verdicts: [verdict] } : {}),
+        ...(fixes.length ? { fixes: [{ n: 1, answer: "yes" }] } : {}),
+    };
     const example = { review: r.id, said: "<the user's words>", overall: "right", rule: "yes", ...more };
     return [
         `Review ${r.id} (${r.scope}, asked ${new Date(r.at).toLocaleString()}), ${marked}.`,
@@ -279,7 +312,10 @@ async function cmdPage(args) {
         `Description: Watchful's ${scope} review ${r.id}: what went well, what could be better, and what to do next.`,
     ].join("\n");
 }
-/** `watchful offer list | ask | park | answer`: changes parked for another project (ADR-0042), skill offers (ADR-0044, ADR-0045). */
+/**
+ * `watchful offer list | ask | park | answer`: changes parked for another project (ADR-0042), skill offers
+ * (ADR-0044, ADR-0045).
+ */
 async function cmdOffer(args) {
     const home = watchfulHome();
     const [sub, id, reply] = args;
@@ -287,25 +323,36 @@ async function cmdOffer(args) {
         return renderOffers(await listOffers(home));
     if (sub === "answer") {
         const replies = ["yes", "no", "later", "covered"];
-        if (!id || !replies.includes(reply))
+        if (!id || !replies.includes(reply)) {
             return `usage: watchful offer answer <id> ${replies.join("|")} [--note <text>]`;
+        }
         return answerOffer(home, id, reply, flagValue(args, "--note"));
     }
     if (sub === "ask") {
         // `/watchful:skill`: the user's words arrive on stdin through a quoted heredoc, as typed.
         const words = process.stdin.isTTY ? "" : await readStdin();
         const o = await askSkill(home, process.cwd(), flagValue(args, "--session") ?? "", words.slice(0, 2000));
-        return [`Watchful saved the ask as ${o.id}.`, `When the user has answered on the draft, run: ${launcher()} offer answer ${o.id} yes|no [--note <text>]`].join("\n");
+        return [
+            `Watchful saved the ask as ${o.id}.`,
+            `When the user has answered on the draft, run: ${launcher()} offer answer ${o.id} yes|no [--note <text>]`,
+        ].join("\n");
     }
     if (sub === "park") {
         const [project, text, why] = ["--project", "--text", "--why"].map((f) => flagValue(args, f));
         const [command, output] = ["--when-command", "--when-output"].map((f) => flagValue(args, f));
         if (!project || !text || !why || Boolean(command) !== Boolean(output)) {
-            return "usage: watchful offer park --project <dir> --text <change> --why <reason> [--approved YYYY-MM-DD] [--when-command <regex> --when-output <regex>]";
+            return "usage: watchful offer park --project <dir> --text <change> --why <reason> " +
+                "[--approved YYYY-MM-DD] [--when-command <regex> --when-output <regex>]";
         }
         const approved = flagValue(args, "--approved");
         const approvedAt = approved ? new Date(`${dayFlag(approved, "--approved")}T12:00`).toISOString() : undefined;
-        const o = await park(home, { project, text, why, approvedAt, when: command && output ? { command, output } : undefined });
+        const o = await park(home, {
+            project,
+            text,
+            why,
+            approvedAt,
+            when: command && output ? { command, output } : undefined,
+        });
         return `Parked ${o.id}.\n\n${renderOffers([o])}`;
     }
     return "usage: watchful offer list | ask | park ... | answer <id> yes|no|later";
@@ -314,7 +361,8 @@ async function cmdOffer(args) {
 async function cmdPick(args) {
     const home = watchfulHome();
     const [sub, id, nth, choice] = args;
-    const usage = "usage: watchful pick start <offer-id> | add <offer-id> <case> [--name <skill>] | answer <offer-id> <case> left|right|same";
+    const usage = "usage: watchful pick start <offer-id> | add <offer-id> <case> [--name <skill>] | " +
+        "answer <offer-id> <case> left|right|same";
     if (sub === "start" && id)
         return startPick(home, id, process.cwd(), launcher());
     const n = Number(nth);
@@ -326,8 +374,9 @@ async function cmdPick(args) {
         const reports = { with: first, without: others.join(PAIR_SEPARATOR) };
         return addPair(home, id, n, reports, flagValue(args, "--name") ?? "");
     }
-    if (sub === "answer" && ["left", "right", "same"].includes(choice))
+    if (sub === "answer" && ["left", "right", "same"].includes(choice)) {
         return answerPick(home, id, n, choice, launcher());
+    }
     return usage;
 }
 /**
@@ -366,7 +415,9 @@ try {
             console.log(offMessage(await turnOff(watchfulHome())));
             break;
         case "on":
-            console.log((await turnOn(watchfulHome())) ? "Watchful is on. It starts watching again from the next thing Claude does." : "Watchful is already on.");
+            console.log((await turnOn(watchfulHome()))
+                ? "Watchful is on. It starts watching again from the next thing Claude does."
+                : "Watchful is already on.");
             break;
         case "undo":
             console.log(await cmdUndo(rest[0]));
@@ -407,19 +458,27 @@ try {
             console.log(await cmdPick(rest));
             break;
         default:
-            console.log(`usage: watchful <command>\n\n  scan [--days=N]  the daily scan: routines with no skill, parked as skill offers; writes ~/.watchful/reports/scan-<date>.json
-  off | on         kill switch: stop watching; approved fixes stay
-  quiet [today] [--session <id>]   pause the in-chat notes for one session or today
-  undo [<id>]      undo a fix you approved, or list them
-  note <text>      save feedback on Watchful;  share: write the feedback export to send
-  digest --session <id> | --week [--since YYYY-MM-DD] [--count]   what a review reads: each prompt and the work it caused; no model
-  review-input [--session <id>]   what /watchful:review reads: the digest for this session, a named one, or "week" (words on stdin)
-  review-save [--session <id>]   read finished reviews back from the reviewer's transcripts into ~/.watchful/reviews/self/
-  mark [--session <id>] [--save]   what /watchful:mark reads: the review to mark; --save takes the marks as JSON on stdin
-  page [--session <id>] [--review <id>]   what /watchful:page reads: the newest review written as a page to publish
-  offer list | ask | park ... | answer <id> yes|no|later   changes parked for another project, and skill offers
-  pick start | add | answer   the blind pick made before a skill is installed
-  audit verify     check the hash chain of ~/.watchful/audit/`);
+            console.log("usage: watchful <command>\n\n" +
+                "  scan [--days=N]  the daily scan: routines with no skill, parked as skill offers; " +
+                "writes ~/.watchful/reports/scan-<date>.json\n" +
+                "  off | on         kill switch: stop watching; approved fixes stay\n" +
+                "  quiet [today] [--session <id>]   pause the in-chat notes for one session or today\n" +
+                "  undo [<id>]      undo a fix you approved, or list them\n" +
+                "  note <text>      save feedback on Watchful;  share: write the feedback export to send\n" +
+                "  digest --session <id> | --week [--since YYYY-MM-DD] [--count]   " +
+                "what a review reads: each prompt and the work it caused; no model\n" +
+                "  review-input [--session <id>]   what /watchful:review reads: " +
+                `the digest for this session, a named one, or "week" (words on stdin)\n` +
+                "  review-save [--session <id>]   read finished reviews back from the reviewer's transcripts " +
+                "into ~/.watchful/reviews/self/\n" +
+                "  mark [--session <id>] [--save]   what /watchful:mark reads: the review to mark; " +
+                "--save takes the marks as JSON on stdin\n" +
+                "  page [--session <id>] [--review <id>]   what /watchful:page reads: " +
+                "the newest review written as a page to publish\n" +
+                "  offer list | ask | park ... | answer <id> yes|no|later   " +
+                "changes parked for another project, and skill offers\n" +
+                "  pick start | add | answer   the blind pick made before a skill is installed\n" +
+                "  audit verify     check the hash chain of ~/.watchful/audit/");
             process.exit(cmd ? 1 : 0);
     }
 }

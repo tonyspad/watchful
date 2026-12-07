@@ -47,7 +47,10 @@ async function readCalls(file, ids) {
                 out.set(b.id, { ...out.get(b.id), command: String(input.command ?? input.file_path ?? input.path ?? "") });
             }
             if (b.type === "tool_result" && b.tool_use_id && ids.has(b.tool_use_id)) {
-                out.set(b.tool_use_id, { command: out.get(b.tool_use_id)?.command ?? "", result: resultText(b.content).slice(0, 4000) });
+                out.set(b.tool_use_id, {
+                    command: out.get(b.tool_use_id)?.command ?? "",
+                    result: resultText(b.content).slice(0, 4000),
+                });
             }
         }
     }
@@ -79,7 +82,9 @@ function trackedFiles(root) {
     if (!root)
         return [];
     try {
-        return execFileSync("git", ["-C", root, "ls-files"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\n").filter(Boolean);
+        return execFileSync("git", ["-C", root, "ls-files"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
+            .split("\n")
+            .filter(Boolean);
     }
     catch {
         return [];
@@ -87,7 +92,7 @@ function trackedFiles(root) {
 }
 const digestOf = (file, before, after) => createHash("sha256").update(`${file}\u0000${before ?? ""}\u0000${after}`).digest("hex").slice(0, 16);
 /** The project's CLAUDE.md, or the user's when there is no project. */
-const notesFile = (root, userHome) => (root ? join(root, "CLAUDE.md") : join(userHome, ".claude", "CLAUDE.md"));
+const notesFile = (root, userHome) => root ? join(root, "CLAUDE.md") : join(userHome, ".claude", "CLAUDE.md");
 /** The file map these missing-file flags draft for the project at `root`, or for the user's notes without one. */
 export async function fileMapFor(home, flags, root, opts = {}) {
     const userHome = opts.userHome ?? homedir();
@@ -106,7 +111,17 @@ export async function fileMapFor(home, flags, root, opts = {}) {
     const before = await readFile(file, "utf8").catch(() => null);
     const after = lines.length ? withBlock(before, fileMapBlock(lines)) : (before ?? "");
     const used = misses.filter((m) => m.kind !== "skip").length;
-    return { kind: "file-map", file, before, after, lines, used, total: misses.length, left, digest: digestOf(file, before, after) };
+    return {
+        kind: "file-map",
+        file,
+        before,
+        after,
+        lines,
+        used,
+        total: misses.length,
+        left,
+        digest: digestOf(file, before, after),
+    };
 }
 /** The ask rules that would be added for these tripwire rule ids. */
 export async function askRulesFor(patterns, opts = {}) {
@@ -173,7 +188,7 @@ export async function undoFix(a) {
         await writeAtomic(a.file, next);
     return { ok: true };
 }
-/** Undo a fix approved on the page that close-out ticket 06 removed (./saved.ts). Undefined when `id` is not one. */
+/** Undo a fix approved on the local page, since removed (./saved.ts). Undefined when `id` is not one. */
 export async function undoPageFix(home, id) {
     const fix = (await pageFixes(home)).find((f) => f.id === id);
     if (!fix)

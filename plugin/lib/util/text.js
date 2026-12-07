@@ -16,14 +16,17 @@ export const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 /** "1 file", "2 files"; pass `many` for an irregular plural. */
 export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** A path under the user's home folder written with "~"; any other path as it is. */
-export const tilde = (p, userHome) => (p.startsWith(`${userHome}/`) ? `~${p.slice(userHome.length)}` : p);
+export const tilde = (p, userHome) => p.startsWith(`${userHome}/`) ? `~${p.slice(userHome.length)}` : p;
 /** Median; the mean of the middle pair for an even count, NaN for none. */
 export function median(xs) {
     const s = [...xs].sort((p, q) => p - q);
     const m = s.length >> 1;
     return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
-/** Append `v` to the list at `k`, creating it. Replaces `m.set(k, [...(m.get(k) ?? []), v])`, which copies each time. */
+/**
+ * Append `v` to the list at `k`, creating it. Replaces `m.set(k, [...(m.get(k) ?? []), v])`, which copies each
+ * time.
+ */
 export function pushTo(m, k, v) {
     const list = m.get(k);
     if (list)
