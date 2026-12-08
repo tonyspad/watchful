@@ -3,6 +3,7 @@
  * prints.
  */
 import { RECENT_DAYS } from "../routines/index.js";
+import { NEXT, note } from "../util/note.js";
 import { plural } from "../util/text.js";
 import { localDay } from "../util/time.js";
 import { DEADLINE_MS, MAX_SHOWN, modeOf, NO_REPLY, SKILL_MAX_SHOWN } from "./store.js";
@@ -12,11 +13,11 @@ import { DEADLINE_MS, MAX_SHOWN, modeOf, NO_REPLY, SKILL_MAX_SHOWN } from "./sto
  */
 export function offerMessage(o) {
     if (o.skill) {
-        return `Watchful: you have started a routine in ${plural(o.skill.sessions, "session")} ` +
-            `and it has no skill (e.g. "${o.skill.example.slice(0, 40)}"). Claude will offer one after this reply.`;
+        // The last showing is a plain yes or no (ADR-0053 item 4), and the line says so.
+        const last = o.shown.length >= SKILL_MAX_SHOWN;
+        return note("a routine you repeat has no skill.", ["Seen", `${plural(o.skill.sessions, "session")}, e.g. "${o.skill.example.slice(0, 40)}"`], [NEXT, `Claude ${last ? "asks once more after this reply: yes or no." : "offers to build one after this reply."}`]);
     }
-    return `Watchful: a change you approved for this project on ${localDay(new Date(o.approvedAt))} is waiting. ` +
-        "Claude will ask about it after this reply.";
+    return note("a change you approved is waiting.", ["Approved", `${localDay(new Date(o.approvedAt))}, for this project`], [NEXT, "Claude asks about it after this reply."]);
 }
 /**
  * What Claude is told. `bin` is the launcher as Claude's shell must call it. The week review's note is in

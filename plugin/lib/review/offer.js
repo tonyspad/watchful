@@ -10,6 +10,7 @@
 import { noteNumbers } from "../digest/week.js";
 import { readFirstRun } from "../firstrun/index.js";
 import { DEADLINE_MS, modeOf, readOffer, REVIEW_OFFER, REVIEW_STOP_AFTER, save, } from "../offers/index.js";
+import { NEXT, note } from "../util/note.js";
 import { DAY_MS } from "../util/time.js";
 import { loadReviews } from "./store.js";
 /**
@@ -94,17 +95,19 @@ export async function setReview(home, mode, size, now = new Date()) {
 export function weeklyNote(o, stats, bin) {
     const mode = modeOf(o);
     const size = sizeOf(o);
-    const head = stats && stats.sessions
-        ? `Watchful, your last 7 days: ${noteNumbers(stats)}`
-        : `Watchful: ${o.why
+    // With the week's numbers the note is a short report; without them it says how long it has been.
+    const counted = stats && stats.sessions ? stats : undefined;
+    const headline = counted
+        ? "your last 7 days."
+        : o.why
             .replace(/^the user's/, "your")
-            .replace(/^the user has had (.*) and has not/, "you have had $1 and have not")}`;
+            .replace(/^the user has had (.*) and has not/, "you have had $1 and have not");
+    const say = (...lines) => note(headline, ...(counted ? noteNumbers(counted) : []), ...lines);
     if (mode === "off")
-        return { message: `${head} For a review of the week: /watchful:week` };
+        return { message: say([NEXT, "for a review of the week, /watchful:week"]) };
     if (mode === "always") {
         return {
-            message: `${head} Claude runs your weekly review after this reply (${size}, ${REVIEW_COST[size]}). ` +
-                "To stop: /watchful:week off",
+            message: say([NEXT, `Claude runs your weekly review after this reply (${size}, ${REVIEW_COST[size]}).`], ["To stop", "/watchful:week off"]),
             context: [
                 "Watchful: the user chose a week review every week, and one is due.",
                 "Do the user's request first. " +
@@ -114,12 +117,10 @@ export function weeklyNote(o, stats, bin) {
         };
     }
     return {
-        message: [
-            head,
-            "A review says what to change: " +
-                `/watchful:week (${REVIEW_COST.full}) or /watchful:week short (${REVIEW_COST.short}).`,
-            "Every week without asking: /watchful:week always. Never: /watchful:week off.",
-        ].join(" "),
+        message: say([
+            NEXT,
+            `for a review, /watchful:week (${REVIEW_COST.full}) or /watchful:week short (${REVIEW_COST.short}).`,
+        ], ["Or", "every week without asking, /watchful:week always. Never, /watchful:week off."]),
         context: [
             "Watchful showed the user a note with their week's numbers and the commands for a week review. Do not repeat it.",
             "Only if a later message of theirs answers it: yes, load the skill watchful:review with the argument: week",

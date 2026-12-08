@@ -15,6 +15,7 @@ import { basename, join } from "node:path";
 import { claudeProjectsDir } from "../transcript/index.js";
 import { isOff } from "../off/index.js";
 import { isHandoffFile } from "./handoff.js";
+import { NEXT, note as userNote } from "../util/note.js";
 import { plural } from "../util/text.js";
 import { DAY_MS } from "../util/time.js";
 /** A note older than this belongs to earlier work, and a /clear after it is an ordinary one. */
@@ -78,10 +79,8 @@ const resumeContext = (note, written = "just before this /clear") => `Watchful: 
     `When the user says go (or asks to resume), read it, open your reply with a short plain recap for the user ` +
     `(what the bigger effort is and why, what was just finished, where this sits in the backlog), ` +
     `then continue from its Next section. If they ask for something else, ignore this line.`;
-/** The line the user sees. A new session says how old the note is, since it may be from the day before. */
-const resumeMessage = (note, written) => written
-    ? `Watchful: found a handoff note from ${written} (${basename(note.path)}). Say go to pick it up.`
-    : `Watchful: found your handoff note ${basename(note.path)}. Say go to pick it up.`;
+/** The note the user sees. A new session says how old the handoff note is, since it may be from the day before. */
+const resumeMessage = (note, written = "just before this /clear") => userNote("a handoff note is waiting.", ["Note", `${basename(note.path)}, written ${written}`], [NEXT, "say go to pick it up."]);
 /** The SessionStart hook's input, read from its JSON. Undefined when it is not JSON. */
 export function startInput(raw) {
     try {

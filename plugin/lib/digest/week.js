@@ -138,25 +138,31 @@ export function compareLines(st) {
     }
     return lines;
 }
-/** The weekly note's numbers, in one sentence the user reads in the terminal. */
+/**
+ * The weekly note's numbers, as the labeled lines the user reads in the terminal (ADR-0060 item 1): one line
+ * on sessions and, when more than one project or model shared the week, one on where the tokens went.
+ */
 export function noteNumbers(st) {
-    const parts = [`${plural(st.sessions, "session")} in ${plural(st.projects.length, "project")}`];
+    const sessions = [`${st.sessions} in ${plural(st.projects.length, "project")}`];
     if (st.heavy)
-        parts.push(`${st.heavy} passed ${k(HEAVY_CONTEXT)} tokens`);
+        sessions.push(`${st.heavy} passed ${k(HEAVY_CONTEXT)} tokens`);
     if (st.atOnce >= 2)
-        parts.push(`up to ${st.atOnce} open at once`);
+        sessions.push(`up to ${st.atOnce} open at once`);
+    const tokens = [];
     const top = st.projects[0];
-    if (top && st.projects.length > 1 && st.tokens) {
-        parts.push(`${top.name} used ${share(top.tokens, st.tokens)} of the tokens`);
-    }
+    if (top && st.projects.length > 1 && st.tokens)
+        tokens.push(`${top.name} used ${share(top.tokens, st.tokens)}`);
     const used = st.models.filter((m) => m.sessions && st.tokens);
     if (used.length > 1) {
-        parts.push(`by model: ${used
+        tokens.push(`by model: ${used
             .slice(0, TOP_MODELS)
             .map((m) => `${shortModel(m.model)} ${share(m.tokens, st.tokens)}`)
             .join(", ")}`);
     }
-    return `${parts.join("; ")}.`;
+    const lines = [["Sessions", `${sessions.join("; ")}.`]];
+    if (tokens.length)
+        lines.push(["Tokens", `${tokens.join("; ")}.`]);
+    return lines;
 }
 const statsPath = (home) => join(home, "week.json");
 export async function saveWeekStats(home, st) {

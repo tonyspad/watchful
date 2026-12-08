@@ -17,6 +17,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { readJsonOr, writeAtomic } from "../util/fs.js";
+import { kTokens, NEXT, note } from "../util/note.js";
 import { localDay } from "../util/time.js";
 export const HANDOFF = {
     /** Recommend once the session carries this many times the baseline. */
@@ -79,17 +80,19 @@ export function writesHandoff(tool, input) {
         return typeof input.file_path === "string" && isHandoffFile(input.file_path);
     return tool === "Bash" && typeof input.command === "string" && SHELL_WRITE.test(input.command);
 }
-/** 62k, 3.7M. */
-const kTokens = (n) => (n >= 1_000_000 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1000)}k`);
-/** The line the user is shown directly when the recommendation fires (ADR-0058 item 1). */
+/** The note the user is shown directly when the recommendation fires (ADR-0058 item 1, ADR-0060 item 1). */
 export function handoffMessage(s, baseline) {
-    return (`Watchful: this session re-sends about ${kTokens(s.lastContext ?? 0)} tokens on every call; ` +
-        `a fresh session starts near ${kTokens(baseline)}. Claude will suggest a handoff note or a /compact line.`);
+    const now = kTokens(s.lastContext ?? 0);
+    return note("this session is large.", ["Cost", `about ${now} tokens re-sent on every call; a fresh session starts near ${kTokens(baseline)}.`], [NEXT, "Claude suggests a handoff note or a /compact line in its reply."]);
 }
+/** What Claude is asked to keep at a compaction, in the order the user reads it (ADR-0060 item 2). */
+export const KEEP_SLOTS = "Goal, Decided, Done, Results, Files, Open (still needed here), Later (ideas for another day)";
+/** The line the user types after the keep list. It adds to the usual summary and replaces none of it. */
+export const COMPACT_LINE = "/compact as usual, and make sure the Watchful keep list above survives";
 /**
  * The note added to Claude's context. Short: it is paid for on every later call. Two branches (ADR-0052 item 3):
- * a new task gets the handoff recommendation at the top of the reply, a task under way gets a `/compact` line
- * at the end of it.
+ * a new task gets the handoff recommendation at the top of the reply, a task under way gets a keep list and a
+ * `/compact` line at the end of it (ADR-0060 item 2).
  */
 export function recommendation(s, baseline, path, skill = false) {
     const k = kTokens;
@@ -102,10 +105,11 @@ export function recommendation(s, baseline, path, skill = false) {
         `If the user's message starts a new task, open your reply with a short recommendation:`,
         skill
             ? `use the handoff skill to write a note, then /clear and say go; Watchful points the new session at it.`
-            : `write a handoff note (goal, decisions, open tasks, key files) to ${path}, ` +
+            : `write a handoff note (goal, decisions, open tasks, key files, ideas for later) to ${path}, ` +
                 `then /clear and say go; Watchful points the new session at it.`,
         `Write it only if they agree.`,
-        `If it continues the current task, do the work, then end with one line starting "Watchful:":`,
-        `a /compact line to type, naming what to keep (goal, decisions, files).`,
+        `If it continues the current task, do the work, then end with a line "Watchful: keep list" and`,
+        `one short bullet per slot that applies, in this order: ${KEEP_SLOTS}.`,
+        `Then "Next: type" and, on its own line: ${COMPACT_LINE}`,
     ].join(" ");
 }

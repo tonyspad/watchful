@@ -17,6 +17,7 @@ import { isOff } from "../off/index.js";
 import { startInput } from "./resume.js";
 import { run } from "../util/proc.js";
 import { repoRoot } from "../util/repo.js";
+import { note } from "../util/note.js";
 import { plural, tilde } from "../util/text.js";
 import { DAY_MS } from "../util/time.js";
 export const SWEEP = {
@@ -109,9 +110,8 @@ export async function sweepHandoffs(home, cwd, now = new Date()) {
             moved++;
     return moved;
 }
-/** The line the user sees when notes were moved (ADR-0058 item 1). */
-export const sweepMessage = (moved, home, userHome = homedir()) => `Watchful: moved ${plural(moved, "handoff note")} older than ${SWEEP.afterDays} days to ` +
-    `${tilde(trashDir(home), userHome)} (kept ${SWEEP.keepDays} days).`;
+/** The note the user sees when handoff notes were moved (ADR-0058 item 1). Nothing to do, so it has no "Next". */
+export const sweepMessage = (moved, home, userHome = homedir()) => note(`moved ${plural(moved, "handoff note")} older than ${SWEEP.afterDays} days.`, ["Where", `${tilde(trashDir(home), userHome)} (kept ${SWEEP.keepDays} days)`]);
 /**
  * What a session start sweeps: `raw` is the SessionStart hook's input. Only a new session or a /clear sweeps,
  * the same two starts that look for a note to resume. Off means nothing moves (ADR-0029).
