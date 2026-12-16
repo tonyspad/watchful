@@ -14,7 +14,7 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { claudeProjectsDir, sessionFile } from "../transcript/index.js";
 import { readJsonOr, writeAtomic } from "../util/fs.js";
-import { rulesFor, withAskRules, withoutAskRules } from "./askrules.js";
+import { rulesFor, withAskRules, withKey, withoutAskRules, withoutKey } from "./askrules.js";
 import { classify, draftLines, fileMapBlock, withBlock, withoutBlock } from "./filemap.js";
 import { withHabit, withoutHabit } from "./habits.js";
 import { markUndone, pageFixes } from "./saved.js";
@@ -142,14 +142,31 @@ export async function planLine(file, line) {
     const { after, added } = withHabit(before, line);
     return { kind: "habit", file, before, after, lines: added ? [line] : [], digest: digestOf(file, before, after) };
 }
+/** The plan that sets `key` to true in `file`, a settings file. */
+export async function settingKeyFor(file, key) {
+    const before = await readFile(file, "utf8").catch(() => null);
+    const { after, added } = withKey(before, key);
+    const empty = after === undefined ? "unreadable" : added ? undefined : "already";
+    const text = after ?? before ?? "";
+    return {
+        kind: "settings-key", file, before, after: text, lines: added ? [key] : [],
+        digest: digestOf(file, before, text), ...(empty ? { empty } : {}),
+    };
+}
 /** Save the plan when the file still holds the text the plan was drafted against. */
 export async function saveFix(plan, at = new Date()) {
     const now = await readFile(plan.file, "utf8").catch(() => null);
-    const what = plan.kind === "ask-rules" ? "Claude's settings" : "Your notes for Claude";
+    const settings = plan.kind === "ask-rules" || plan.kind === "settings-key";
+    const what = settings ? "Claude's settings" : "Your notes for Claude";
     if (now !== plan.before)
         throw new Error(`${what} changed since this was drafted. Ask again to see the new text.`);
     await writeAtomic(plan.file, plan.after);
-    const rules = { "ask-rules": { rules: plan.lines }, habit: { habit: plan.lines[0] }, "file-map": {} }[plan.kind];
+    const rules = {
+        "ask-rules": { rules: plan.lines },
+        habit: { habit: plan.lines[0] },
+        "settings-key": { key: plan.lines[0] },
+        "file-map": {},
+    }[plan.kind];
     return { at: at.toISOString(), file: plan.file, before: plan.before, after: plan.after, ...rules };
 }
 /** `text` without what the save added; undefined when that is gone. */
@@ -158,6 +175,8 @@ function withoutAdded(a, text) {
         return withoutAskRules(text, a.rules);
     if (a.habit)
         return withoutHabit(text, a.habit);
+    if (a.key)
+        return withoutKey(text, a.key);
     return withoutBlock(text);
 }
 function addedName(a) {
@@ -165,6 +184,8 @@ function addedName(a) {
         return "rules Watchful added are";
     if (a.habit)
         return "line Watchful added is";
+    if (a.key)
+        return "setting Watchful added is";
     return "section Watchful added is";
 }
 /**

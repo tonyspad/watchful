@@ -23,7 +23,7 @@ import { applies, DEADLINE_MS, dir, inFolder, isOpen, listOffers, MAX_SHOWN, mod
 export { DEADLINE_MS, isOpen, listOffers, modeOf, NO_REPLY_MS, projectOf, readOffer, REVIEW_OFFER, REVIEW_STOP_AFTER, save, } from "./store.js";
 export { askSkill, parkSkillIdeas, SKILL_MIN_RECENT, skillMoment } from "./skill.js";
 export { answerOffer } from "./answer.js";
-export { offerContext, offerMessage, pickTally, renderOffers } from "./text.js";
+export { connectorSeen, offerContext, offerMessage, pickTally, renderOffers } from "./text.js";
 /** Save a new offer. A pattern that is not a valid regular expression throws before anything is written. */
 export async function park(home, p, now = new Date()) {
     if (p.when) {
@@ -80,6 +80,12 @@ function reasonToShow(o, now, momentId) {
             return undefined;
         const waitFrom = o.status === "later" ? o.answer?.at : last?.at;
         return !waitFrom || now - Date.parse(waitFrom) >= DEADLINE_MS ? "moment" : undefined;
+    }
+    // A connector offer has no moment: it is shown at the next prompt in its project (ADR-0061 item 5).
+    if (o.connectors && o.status === "parked")
+        return "deadline";
+    if (o.connectors && o.status === "later") {
+        return o.answer && now - Date.parse(o.answer.at) >= DEADLINE_MS ? "deadline" : undefined;
     }
     switch (o.status) {
         case "parked":

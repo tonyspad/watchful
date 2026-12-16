@@ -3,6 +3,29 @@
  * Pure data; the hook and the routine detector read this, never the raw file.
  */
 import { contentBlocks, parseTranscript, } from "../transcript/index.js";
+const CONNECTOR_TOOL = /^mcp__claude_ai_(.+?)__/;
+const CONNECTOR_SERVER = /^claude\.ai (.+)$/;
+/**
+ * The claude.ai connector a tool or server name belongs to, as the user knows it ("Google Drive"); undefined for
+ * any other name. Tool names spell it `mcp__claude_ai_Google_Drive__<tool>`, server names `claude.ai Google Drive`.
+ */
+export function connectorName(name) {
+    const tool = CONNECTOR_TOOL.exec(name);
+    if (tool)
+        return tool[1].replace(/_/g, " ");
+    return CONNECTOR_SERVER.exec(name)?.[1];
+}
+/** Add the connectors an attachment record says loaded (ADR-0061 item 1). */
+function addConnectors(session, rec) {
+    const a = rec.attachment;
+    if (a?.type !== "deferred_tools_delta" && a?.type !== "mcp_instructions_delta")
+        return;
+    for (const n of a.addedNames ?? []) {
+        const c = typeof n === "string" ? connectorName(n) : undefined;
+        if (c && !session.connectors.includes(c))
+            session.connectors.push(c);
+    }
+}
 export function salientInput(name, input) {
     const pick = (k) => (typeof input[k] === "string" ? input[k] : undefined);
     switch (name) {
@@ -118,7 +141,7 @@ function addUser(b, rec) {
     }
 }
 export async function buildSession(file) {
-    const session = { file, firstPrompt: "", prompts: [], turns: [], toolCalls: [] };
+    const session = { file, firstPrompt: "", prompts: [], turns: [], toolCalls: [], connectors: [] };
     const b = { session, callById: new Map(), seenMessages: new Set() };
     for await (const rec of parseTranscript(file.path)) {
         if (rec.cwd && !session.cwd)
@@ -133,6 +156,8 @@ export async function buildSession(file) {
             addTurn(b, rec);
         else if (rec.type === "user")
             addUser(b, rec);
+        else if (rec.type === "attachment")
+            addConnectors(session, rec);
     }
     return session;
 }

@@ -13,6 +13,9 @@ import { AuditLog } from "./audit/log.js";
 import { watchfulHome } from "./util/home.js";
 import { undoPageFix } from "./fixes/index.js";
 import { pageFixes } from "./fixes/saved.js";
+import { connectorFixes, connectorUse, renderConnectors, turnOffConnectors, undoConnectors, } from "./connectors/index.js";
+import { recentSessions } from "./scan/index.js";
+import { claudeProjectsDir } from "./transcript/index.js";
 import { quiet } from "./quiet/index.js";
 import { logFeedback, writeShare } from "./feedback/index.js";
 import { digestSession, digestWeek } from "./digest/index.js";
@@ -36,7 +39,7 @@ async function cmdScan(args) {
     const daysArg = args.find((a) => a.startsWith("--days="));
     const days = intFlag(daysArg?.split("=")[1], "--days", 30);
     const started = Date.now();
-    const { result: r, offers, file } = await scanAndSave(watchfulHome(), days);
+    const { result: r, offers, connectorOffers, file } = await scanAndSave(watchfulHome(), days);
     if (args.includes("--quiet"))
         return;
     const secs = ((Date.now() - started) / 1000).toFixed(1);
@@ -47,6 +50,9 @@ async function cmdScan(args) {
         ``,
         `routines found ${r.skillCandidates.length} (${offers.length} newly parked as skill offers)`,
         ...skills,
+        ``,
+        `projects with claude.ai connectors ${r.connectors.length} ` +
+            `(${connectorOffers.length} newly parked as connector offers)`,
         ``,
         `saved  ${file}`,
     ].join("\n"));
@@ -60,7 +66,13 @@ async function cmdUndo(id) {
     const page = id ? await undoPageFix(home, id) : undefined;
     if (page)
         return page;
+    const connectors = id ? await undoConnectors(home, id) : undefined;
+    if (connectors)
+        return connectors;
     const saved = (await pageFixes(home)).map((f) => `  ${f.id}  fix from the old page: ${f.applied.file}`);
+    for (const o of await connectorFixes(home)) {
+        saved.push(`  ${o.id}  claude.ai connectors turned off: ${o.applied.file}`);
+    }
     const reviews = await loadReviews(home);
     for (const r of undoable(reviews))
         saved.push(`  ${r.id}  rule from a review: ${r.decision.applied.file}`);
@@ -72,6 +84,17 @@ async function cmdUndo(id) {
         return `${head}\n${saved.join("\n")}`;
     return "There is no saved fix to undo. Watchful saves one when you say yes to a rule or a fix in a review. " +
         "To get a review: /watchful:week";
+}
+/**
+ * `watchful connectors [--days=N]`: the claude.ai connectors each project loaded and called (ADR-0061 item 1).
+ * `watchful connectors off <id>`: the user's yes to a connector offer.
+ */
+async function cmdConnectors(args) {
+    if (args[0] === "off") {
+        return args[1] ? turnOffConnectors(watchfulHome(), args[1]) : "usage: watchful connectors off <id>";
+    }
+    const days = intFlag(args.find((a) => a.startsWith("--days="))?.split("=")[1], "--days", 30);
+    return renderConnectors(connectorUse(await recentSessions(claudeProjectsDir(), days)), days);
 }
 /**
  * `/watchful:feedback <text>`: save it as one note. The skill sends the text on stdin through a quoted heredoc,
@@ -457,6 +480,9 @@ try {
         case "pick":
             console.log(await cmdPick(rest));
             break;
+        case "connectors":
+            console.log(await cmdConnectors(rest));
+            break;
         default:
             console.log("usage: watchful <command>\n\n" +
                 "  scan [--days=N]  the daily scan: routines with no skill, parked as skill offers; " +
@@ -478,6 +504,8 @@ try {
                 "  offer list | ask | park ... | answer <id> yes|no|later   " +
                 "changes parked for another project, and skill offers\n" +
                 "  pick start | add | answer   the blind pick made before a skill is installed\n" +
+                "  connectors [--days=N] | off <id>   claude.ai connectors each project loads and calls; " +
+                "off: the yes to a connector offer\n" +
                 "  audit verify     check the hash chain of ~/.watchful/audit/");
             process.exit(cmd ? 1 : 0);
     }

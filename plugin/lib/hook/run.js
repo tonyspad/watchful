@@ -15,6 +15,7 @@ import { CARRY, DEFAULT_THRESHOLDS } from "./thresholds.js";
 import { advance, loadState, saveState } from "./state.js";
 import { isQuiet } from "../quiet/index.js";
 import { addBaselineSample, baselineTokens, handoffMessage, handoffPath, hasHandoffSkill, loadBaseline, recommendation, shouldRecommend, } from "./handoff.js";
+import { fitDue, fitMessage, fitStopped, recordFitFollowed, recordFitShown } from "./modelfit.js";
 import { errorLine, MISSING_RE } from "../fixes/filemap.js";
 import { isOff } from "../off/index.js";
 import { momentFor, offerContext, offerMessage, skillMoment, takeOffer } from "../offers/index.js";
@@ -155,8 +156,8 @@ export function evaluate(input, s) {
     return out;
 }
 /**
- * The note for this prompt, if any: the handoff recommendation, else one parked offer. Never both
- * (ADR-0042 item 3).
+ * The note for this prompt, if any: the handoff recommendation, else the model-fit note, else one parked offer.
+ * Never two (ADR-0042 item 3, ADR-0062 item 3).
  */
 async function promptNote(input, s, home, bin, audit) {
     const baseline = baselineTokens(await loadBaseline(home));
@@ -170,6 +171,20 @@ async function promptNote(input, s, home, bin, audit) {
             baseline,
         });
         return { message: handoffMessage(s, baseline), context };
+    }
+    // Shown to the user only: nothing is added to Claude's context, so the note costs no tokens (ADR-0062 item 3).
+    if (fitDue(s) && !(await fitStopped(home))) {
+        s.modelNudge = { ts: new Date().toISOString() };
+        await recordFitShown(home, input.session_id);
+        await audit.append("model-fit-shown", {
+            sessionId: input.session_id,
+            cwd: input.cwd,
+            model: s.model,
+            effort: s.effort,
+            cost: s.fit?.cost,
+            cheaper: s.fit?.cheaper,
+        });
+        return { message: fitMessage(s) };
     }
     // A prompt that starts a routine with no skill is the moment for its skill offer (ADR-0044 item 3).
     // A session's first prompt is the moment for the week review's offer; a slash command is not (ADR-0051 item 2).
@@ -237,6 +252,10 @@ export async function runHook(raw, home, bin = "watchful") {
     if (s.contextAt10 && !s.baselineSampled) {
         await addBaselineSample(home, s.contextAt10);
         s.baselineSampled = true;
+    }
+    if (s.modelNudge?.followed && !s.modelNudge.recorded) {
+        await recordFitFollowed(home, input.session_id);
+        s.modelNudge.recorded = true;
     }
     if (input.hook_event_name === "UserPromptSubmit") {
         // `/watchful:quiet` pauses the in-chat notes (ADR-0035 item 5).

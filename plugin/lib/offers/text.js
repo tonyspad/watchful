@@ -6,12 +6,15 @@ import { RECENT_DAYS } from "../routines/index.js";
 import { NEXT, note } from "../util/note.js";
 import { plural } from "../util/text.js";
 import { localDay } from "../util/time.js";
-import { DEADLINE_MS, MAX_SHOWN, modeOf, NO_REPLY, SKILL_MAX_SHOWN } from "./store.js";
+import { DEADLINE_MS, MAX_SHOWN, modeOf, NO_REPLY, SKILL_MAX_SHOWN, } from "./store.js";
 /**
  * The line the hook shows the user itself, at no token cost (ADR-0058 item 1). The week review's note is built
  * in `review/offer.ts`, from the week's numbers.
  */
 export function offerMessage(o) {
+    if (o.connectors) {
+        return note("claude.ai connectors load here and are rarely used.", ["Seen", connectorSeen(o.connectors)], [NEXT, "Claude offers to turn them off for this project after this reply."]);
+    }
     if (o.skill) {
         // The last showing is a plain yes or no (ADR-0053 item 4), and the line says so.
         const last = o.shown.length >= SKILL_MAX_SHOWN;
@@ -19,11 +22,30 @@ export function offerMessage(o) {
     }
     return note("a change you approved is waiting.", ["Approved", `${localDay(new Date(o.approvedAt))}, for this project`], [NEXT, "Claude asks about it after this reply."]);
 }
+/** "8 connectors in 122 of 134 sessions, used 2 times (Gmail 2)": the counts the connector offer rests on. */
+export function connectorSeen(c) {
+    const used = Object.entries(c.calls);
+    const n = used.reduce((sum, [, k]) => sum + k, 0);
+    const detail = n ? `used ${plural(n, "time")} (${used.map(([name, k]) => `${name} ${k}`).join(", ")})` : "never used";
+    return `${plural(c.names.length, "connector")} in ${c.sessions} of ${c.total} sessions, ${detail}`;
+}
 /**
  * What Claude is told. `bin` is the launcher as Claude's shell must call it. The week review's note is in
  * `review/offer.ts`.
  */
 export function offerContext(o, bin) {
+    if (o.connectors) {
+        return [
+            `Watchful: in this project, claude.ai connectors (${o.connectors.names.join(", ")}) loaded in ` +
+                `${connectorSeen(o.connectors).replace(/^\d+ connectors? in /, "")}, over 30 days. ` +
+                "Their tool names and instructions take context in every session.",
+            'Do their request first. Then, in its own short paragraph starting "Watchful:", offer to turn off ' +
+                "claude.ai connectors for this project only: yes, later, or no? Say that it turns off all of them here, " +
+                `used ones included, from the next session, and that /watchful:undo ${o.id} turns them back on.`,
+            `On yes, run: ${bin} connectors off ${o.id}  and show its lines as printed.`,
+            `Else, same command: offer answer ${o.id} later|no  (later: their next message gives no answer.)`,
+        ].join("\n");
+    }
     if (o.skill) {
         const k = o.skill;
         const where = k.scope === "user" ? "every project (~/.claude/skills/)" : "this project (.claude/skills/)";
@@ -75,6 +97,8 @@ function stateOf(o) {
     }
     switch (o.status) {
         case "parked":
+            if (o.connectors)
+                return `parked ${day(o.parkedAt)}, ${shown}; shown at the next prompt in its project`;
             if (o.skill)
                 return `parked ${day(o.parkedAt)}, ${shown}; shown the next time the routine starts there`;
             return `parked ${day(o.parkedAt)}, ${shown}; shown at its moment, ` +

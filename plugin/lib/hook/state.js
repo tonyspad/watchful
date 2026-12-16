@@ -7,6 +7,8 @@ import { join } from "node:path";
 import { contentBlocks, parseRecord } from "../transcript/index.js";
 import { writeAtomic } from "../util/fs.js";
 import { contextOf, toolKey } from "../model/session.js";
+import { CHEAPER, isTopTier, usd } from "../model/pricing.js";
+import { FIT } from "./thresholds.js";
 function stateDir(home) {
     return join(home, "state");
 }
@@ -99,12 +101,66 @@ function typedByUser(rec, blocks) {
     const text = blocks.find((b) => b.type === "text");
     return Boolean(text?.text?.trim()) && !text.text.trimStart().startsWith("<");
 }
+/** A small job: little written, few tool calls, none of them failed (ADR-0062 item 1). */
+export const isSimple = (j) => j.out <= FIT.maxOutput && j.calls <= FIT.maxCalls && j.errors === 0;
+const newJob = () => ({ out: 0, calls: 0, errors: 0, turns: 0 });
+/** The request under way on the main thread. */
+function fitJob(s, rec) {
+    if (rec.isSidechain)
+        return undefined;
+    const fit = (s.fit ??= { jobs: 0, simple: 0, top: true, cost: 0, cheaper: 0 });
+    return (fit.cur ??= newJob());
+}
+/** One assistant record's share of the request under way: its model, and its usage counted once per message. */
+function fitTurn(s, rec, firstOfMessage) {
+    const model = rec.message?.model;
+    const real = model !== undefined && model !== "<synthetic>";
+    if (real && s.modelNudge && !isTopTier(model))
+        s.modelNudge.followed = true;
+    const job = fitJob(s, rec);
+    if (!job)
+        return;
+    job.turns++;
+    // The model and the cost are judged on the first `FIT.jobs` requests only; later ones are just counted.
+    if (s.fit.jobs >= FIT.jobs)
+        return;
+    if (real && !isTopTier(model))
+        s.fit.top = false;
+    const u = rec.message?.usage;
+    if (!u || !firstOfMessage)
+        return;
+    job.out += u.output_tokens ?? 0;
+    const tokens = {
+        input: u.input_tokens,
+        output: u.output_tokens,
+        cacheWrite: u.cache_creation_input_tokens,
+        cacheRead: u.cache_read_input_tokens,
+    };
+    s.fit.cost += usd(tokens, model);
+    s.fit.cheaper += usd(tokens, CHEAPER.id);
+}
+/** A typed request closes the one before it. A request with no reply yet (typed twice, interrupted) is not one. */
+function fitNextJob(s) {
+    const fit = (s.fit ??= { jobs: 0, simple: 0, top: true, cost: 0, cheaper: 0 });
+    if (!fit.cur || fit.cur.turns === 0)
+        return;
+    if (fit.jobs < FIT.jobs && isSimple(fit.cur))
+        fit.simple++;
+    fit.jobs++;
+    fit.cur = newJob();
+}
 function fold(s, rec) {
     const pending = (s.pending ??= {});
-    if (rec.type === "assistant") {
+    if (rec.type === "api-request") {
+        const effort = rec.params?.output_config?.effort;
+        if (effort && (rec.querySource === undefined || rec.querySource.startsWith("repl_main")))
+            s.effort = effort;
+    }
+    else if (rec.type === "assistant") {
         s.turns++;
         if (rec.message?.model)
             s.model = rec.message.model;
+        fitTurn(s, rec, rec.message?.id === undefined || rec.message.id !== s.lastMessageId);
         const u = rec.message?.usage;
         if (u) {
             const ctx = contextOf(u);
@@ -128,6 +184,9 @@ function fold(s, rec) {
             const tu = b;
             const input = (tu.input && typeof tu.input === "object" ? tu.input : {});
             const key = toolKey(tu.name, input);
+            const job = fitJob(s, rec);
+            if (job)
+                job.calls++;
             pending[tu.id] = key;
             const ids = Object.keys(pending);
             if (ids.length > MAX_PENDING)
@@ -145,6 +204,9 @@ function fold(s, rec) {
                 continue;
             sawResult = true;
             const tr = b;
+            const job = tr.is_error ? fitJob(s, rec) : undefined;
+            if (job)
+                job.errors++;
             const key = pending[tr.tool_use_id];
             if (!key)
                 continue;
@@ -157,8 +219,11 @@ function fold(s, rec) {
         }
         if (!sawResult && rec.timestamp) {
             s.lastUserMessageTs = rec.timestamp;
-            if (typedByUser(rec, blocks))
+            if (typedByUser(rec, blocks)) {
                 s.userMessages = (s.userMessages ?? 0) + 1;
+                if (!rec.isSidechain)
+                    fitNextJob(s);
+            }
         }
     }
     else if (rec.type === "system" && rec.subtype === "compact_boundary") {

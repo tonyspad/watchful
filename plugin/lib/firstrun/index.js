@@ -6,6 +6,7 @@
  */
 import { mkdir, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { parkConnectorOffers } from "../connectors/index.js";
 import { scan, writeScan } from "../scan/index.js";
 import { parkSkillIdeas } from "../offers/index.js";
 import { claudeProjectsDir } from "../transcript/index.js";
@@ -68,13 +69,17 @@ export async function sessionStart(home, now = new Date()) {
     const last = await lastScanAt(home);
     return last === null || now.getTime() - last >= RESCAN_MS ? { job: "scan" } : {};
 }
-/** The 30-day scan: park the routines with no skill as skill offers, and save the scan. */
+/**
+ * The 30-day scan: park the routines with no skill as skill offers and the unused connectors as connector offers
+ * (ADR-0061), and save the scan.
+ */
 export async function scanAndSave(home, days = 30) {
     const result = await scan(claudeProjectsDir(), days);
     const offers = await parkSkillIdeas(home, result.skillCandidates);
+    const connectorOffers = await parkConnectorOffers(home, result.connectors);
     // The week's counts, for the weekly note: the hook reads them from a file, never from the transcripts.
     await saveWeek(home).catch(() => undefined);
-    return { result, offers, file: await writeScan(result, join(home, "reports")) };
+    return { result, offers, connectorOffers, file: await writeScan(result, join(home, "reports")) };
 }
 /** Count the last 7 days across projects and models, with the 7 days before for the change, and save it. */
 async function saveWeek(home, now = new Date()) {

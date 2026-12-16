@@ -39,7 +39,7 @@ export const rulesFor = (patterns) => [...new Set(patterns.flatMap((p) => ASK_RU
 const raw = (x) => (Array.isArray(x) ? x : []);
 const list = (x) => raw(x).filter((r) => typeof r === "string");
 /** Parsed settings, or undefined when the file is not a JSON object (Watchful then changes nothing). */
-function parse(text) {
+export function parse(text) {
     if (text === null || !text.trim())
         return {};
     try {
@@ -50,7 +50,7 @@ function parse(text) {
         return undefined;
     }
 }
-const show = (s) => `${JSON.stringify(s, null, 2)}\n`;
+export const show = (s) => `${JSON.stringify(s, null, 2)}\n`;
 /**
  * The settings with the rules added to `permissions.ask`, skipping any already in `ask` or `deny`. `added` is
  * empty when there is nothing to add; `after` is undefined when the file cannot be read as settings.
@@ -77,4 +77,24 @@ export function withoutAskRules(text, rules) {
     const permissions = kept.length ? { ...rest, ask: kept } : rest;
     const { permissions: _old, ...others } = s;
     return show(Object.keys(permissions).length ? { ...s, permissions } : others);
+}
+/**
+ * The settings with `key` set to true (ADR-0061 item 3). `added` is false when it already is; `after` is undefined
+ * when the file cannot be read as settings.
+ */
+export function withKey(text, key) {
+    const s = parse(text);
+    if (!s)
+        return { added: false };
+    if (s[key] === true)
+        return { after: text ?? "", added: false };
+    return { after: show({ ...s, [key]: true }), added: true };
+}
+/** The settings without `key`, empty when nothing else is left; undefined when the key is no longer true. */
+export function withoutKey(text, key) {
+    const s = parse(text);
+    if (s?.[key] !== true)
+        return undefined;
+    const { [key]: _gone, ...rest } = s;
+    return Object.keys(rest).length ? show(rest) : "";
 }
