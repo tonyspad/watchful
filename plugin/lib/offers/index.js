@@ -14,9 +14,10 @@
  * is due, and this store shows it once per showing and keeps each reply.
  */
 import { open } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
+import { clip } from "../util/text.js";
 import { DAY_MS } from "../util/time.js";
-import { applies, DEADLINE_MS, dir, inFolder, isOpen, listOffers, MAX_SHOWN, modeOf, projectOf, save, SKILL_MAX_SHOWN, slug, } from "./store.js";
+import { applies, DEADLINE_MS, dir, inFolder, isOpen, listOffers, MAX_SHOWN, modeOf, PARK_MAX_CHARS, projectOf, save, SKILL_MAX_SHOWN, slug, } from "./store.js";
 // The folder's parts, by file: store.ts (what an offer is, read and write), skill.ts (skill offers),
 // answer.ts (saving an answer), text.ts (what the user and Claude are shown), pick.ts (the blind pick).
 // This file parks a change and decides which offer to show.
@@ -24,14 +25,18 @@ export { DEADLINE_MS, isOpen, listOffers, modeOf, NO_REPLY_MS, projectOf, readOf
 export { askSkill, parkSkillIdeas, SKILL_MIN_RECENT, skillMoment } from "./skill.js";
 export { answerOffer } from "./answer.js";
 export { connectorSeen, offerContext, offerMessage, pickTally, renderOffers } from "./text.js";
-/** Save a new offer. A pattern that is not a valid regular expression throws before anything is written. */
+/**
+ * Save a new offer. A pattern that is not a valid regular expression throws before anything is written. The id
+ * is letters, digits and dashes only, because Claude is later given a command line that carries it.
+ */
 export async function park(home, p, now = new Date()) {
     if (p.when) {
         new RegExp(p.when.command);
         new RegExp(p.when.output);
     }
     const project = resolve(p.project);
-    const base = `${project.split("/").pop()}-${slug(p.text)}`;
+    const text = clip(p.text, PARK_MAX_CHARS.text);
+    const base = `${slug(basename(project)) || "project"}-${slug(text)}`;
     const taken = new Set((await listOffers(home)).map((o) => o.id));
     let id = base;
     for (let n = 2; taken.has(id); n++)
@@ -41,8 +46,8 @@ export async function park(home, p, now = new Date()) {
         schemaVersion: 1,
         id,
         project,
-        text: p.text,
-        why: p.why,
+        text,
+        why: clip(p.why, PARK_MAX_CHARS.why),
         approvedAt: p.approvedAt ?? at,
         parkedAt: at,
         when: p.when,

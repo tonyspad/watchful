@@ -8,16 +8,17 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
-import { mkdir, readFile, unlink } from "node:fs/promises";
+import { readFile, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { claudeProjectsDir, sessionFile } from "../transcript/index.js";
-import { readJsonOr, writeAtomic } from "../util/fs.js";
+import { readJsonOr, writeAtomic, writeUserFile } from "../util/fs.js";
 import { rulesFor, withAskRules, withKey, withoutAskRules, withoutKey } from "./askrules.js";
 import { classify, draftLines, fileMapBlock, withBlock, withoutBlock } from "./filemap.js";
 import { withHabit, withoutHabit } from "./habits.js";
 import { markUndone, pageFixes } from "./saved.js";
+import { redactSecrets } from "../analysis/command.js";
 import { pushTo } from "../util/text.js";
 const cachePath = (home) => join(home, "fixes", "calls.json");
 function resultText(c) {
@@ -44,12 +45,13 @@ async function readCalls(file, ids) {
         for (const b of Array.isArray(content) ? content : []) {
             if (b.type === "tool_use" && b.id && ids.has(b.id)) {
                 const input = b.input ?? {};
-                out.set(b.id, { ...out.get(b.id), command: String(input.command ?? input.file_path ?? input.path ?? "") });
+                const command = redactSecrets(String(input.command ?? input.file_path ?? input.path ?? ""));
+                out.set(b.id, { ...out.get(b.id), command });
             }
             if (b.type === "tool_result" && b.tool_use_id && ids.has(b.tool_use_id)) {
                 out.set(b.tool_use_id, {
                     command: out.get(b.tool_use_id)?.command ?? "",
-                    result: resultText(b.content).slice(0, 4000),
+                    result: redactSecrets(resultText(b.content).slice(0, 4000)),
                 });
             }
         }
@@ -73,7 +75,6 @@ async function callsFor(home, flags, projectsDir) {
             cache[f.hash] = calls.get(f.toolUseId) ?? { command: f.evidence };
     }
     if (bySession.size) {
-        await mkdir(dirname(cachePath(home)), { recursive: true });
         await writeAtomic(cachePath(home), JSON.stringify(cache));
     }
     return new Map(flags.map((f) => [f.hash, cache[f.hash] ?? { command: f.evidence }]));
@@ -146,7 +147,11 @@ export async function planLine(file, line) {
 export async function settingKeyFor(file, key) {
     const before = await readFile(file, "utf8").catch(() => null);
     const { after, added } = withKey(before, key);
-    const empty = after === undefined ? "unreadable" : added ? undefined : "already";
+    let empty;
+    if (after === undefined)
+        empty = "unreadable";
+    else if (!added)
+        empty = "already";
     const text = after ?? before ?? "";
     return {
         kind: "settings-key", file, before, after: text, lines: added ? [key] : [],
@@ -160,7 +165,7 @@ export async function saveFix(plan, at = new Date()) {
     const what = settings ? "Claude's settings" : "Your notes for Claude";
     if (now !== plan.before)
         throw new Error(`${what} changed since this was drafted. Ask again to see the new text.`);
-    await writeAtomic(plan.file, plan.after);
+    await writeUserFile(plan.file, plan.after);
     const rules = {
         "ask-rules": { rules: plan.lines },
         habit: { habit: plan.lines[0] },
@@ -206,7 +211,7 @@ export async function undoFix(a) {
     if (next === null)
         await unlink(a.file).catch(() => undefined);
     else
-        await writeAtomic(a.file, next);
+        await writeUserFile(a.file, next);
     return { ok: true };
 }
 /** Undo a fix approved on the local page, since removed (./saved.ts). Undefined when `id` is not one. */

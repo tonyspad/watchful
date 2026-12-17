@@ -1,6 +1,9 @@
 /**
  * The HTML for a review page (ADR-0050). Data comes from `page.ts`; nothing here reads a review. One page, no
  * scripts, light and dark from the same tokens, published by Claude as an Artifact from /watchful:page.
+ *
+ * The page asks no other site for anything: no web fonts, images or scripts (ADR-0063 item 7). The named
+ * fonts are used when the reader has them, and the system's own otherwise.
  */
 import { esc } from "../util/html.js";
 const STYLE = `
@@ -47,8 +50,6 @@ footer{color:var(--muted);font-size:.88rem;border-top:1px solid var(--line);padd
 @media (max-width:640px){.grid{grid-template-columns:1fr}.item{grid-template-columns:1fr;gap:8px}
 .chip{justify-self:start}}
 `;
-const FONTS = "https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600"
-    + "&family=JetBrains+Mono:wght@500&display=swap";
 /** Escaped text with quotes, `code` and short session ids set apart. The words stay as the reviewer wrote them. */
 function inline(text) {
     return esc(text)
@@ -98,7 +99,6 @@ export function renderReviewPage(p) {
     return [
         `<title>Watchful Review ${esc(p.id)}</title>`,
         `<meta name="claude:viewport-fit-sides" content="cover">`,
-        `<link rel="stylesheet" href="${FONTS}">`,
         `<style>${STYLE}</style>`,
         `<div class="wrap"><header><div class="eyebrow">${esc(p.eyebrow)} · ${esc(p.id)}</div>`,
         `<h1>${inline(p.title)}</h1>${intro}</header>`,

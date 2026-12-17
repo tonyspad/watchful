@@ -1,8 +1,9 @@
 /** Child processes. */
 import { execFile, spawn } from "node:child_process";
-import { mkdir, open } from "node:fs/promises";
+import { open } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { PRIVATE_FILE, privateDir } from "./fs.js";
 import { isoDay } from "./time.js";
 /** `execFile` as a promise of `{ stdout, stderr }`. */
 export const run = promisify(execFile);
@@ -15,8 +16,8 @@ export async function readStdin() {
 }
 /** Start `cmd args` detached, with output appended to `<home>/logs/<name>-<day>.log`. Returns the child's pid. */
 export async function spawnDetached(home, name, cmd, args) {
-    await mkdir(join(home, "logs"), { recursive: true, mode: 0o700 });
-    const log = await open(join(home, "logs", `${name}-${isoDay()}.log`), "a", 0o600);
+    await privateDir(join(home, "logs"));
+    const log = await open(join(home, "logs", `${name}-${isoDay()}.log`), "a", PRIVATE_FILE);
     try {
         const child = spawn(cmd, args, { detached: true, stdio: ["ignore", log.fd, log.fd], env: process.env });
         child.unref();

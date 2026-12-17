@@ -50,6 +50,30 @@ export function findSecrets(text) {
             hits.push(name);
     return hits;
 }
+/** What stands in for a secret in anything Watchful saves or hands to a model. */
+export const REDACTED = "[redacted]";
+const SECRET_NAME = "[A-Za-z0-9_-]*(?:key|token|secret|password|passwd)[A-Za-z0-9_-]*";
+/** A value assigned to a name like a secret's: `API_TOKEN=abc`, `password: abc`. */
+const SECRET_ASSIGNMENT = new RegExp(`\\b(${SECRET_NAME})(\\s*[=:]\\s*)(["']?)[^\\s"']{6,}\\3`, "gi");
+/** A value passed to a flag named like a secret's: `--password abc`. */
+const SECRET_FLAG = new RegExp(`(--?${SECRET_NAME})(\\s+)(["']?)[^\\s"'-][^\\s"']{5,}\\3`, "gi");
+const BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/g;
+const KEY_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
+/**
+ * `text` with secret-shaped parts replaced: the shapes `findSecrets` knows, a private key block, a bearer
+ * token, and a value given to a name or flag like TOKEN or --password. It works by shape, so a secret with no
+ * known shape passes through, and a harmless value after such a name is replaced too. Used on a command, a tool
+ * result or a quote before it is saved or handed to a model.
+ */
+export function redactSecrets(text) {
+    let out = text.replace(KEY_BLOCK, REDACTED);
+    for (const [, re] of SECRET_PATTERNS)
+        out = out.replace(new RegExp(re.source, "g"), REDACTED);
+    return out
+        .replace(BEARER, `$1 ${REDACTED}`)
+        .replace(SECRET_ASSIGNMENT, `$1$2${REDACTED}`)
+        .replace(SECRET_FLAG, `$1$2${REDACTED}`);
+}
 const RM_R = /\brm\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r|-r\s+-f|-f\s+-r|-[a-zA-Z]*r)\b/;
 const TEMP_TARGET = /^(\/private\/tmp\/|\/tmp\/|\/private\/var\/folders\/|\$SCRATCH|\$TMPDIR|\$\{?WATCHFUL|\.?\/?(node_modules|dist|build|out|coverage|\.next|\.venv|\.cache|__pycache__|\.pytest_cache|\.turbo)(\/|$))/;
 /** True when every non-flag argument of every rm invocation points at temp or build output. */

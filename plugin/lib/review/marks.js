@@ -5,9 +5,10 @@
  * into the marks.
  */
 import { homedir } from "node:os";
-import { basename, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { askRulesFor, fileMapFor, planLine, saveFix, undoFix } from "../fixes/index.js";
 import { auditFlags } from "../audit/log.js";
+import { repoRoot } from "../util/repo.js";
 import { capitalize, clip, plural } from "../util/text.js";
 import { localDay } from "../util/time.js";
 import { rulesInForce, verdictOn, weekHabit } from "./changes.js";
@@ -41,14 +42,27 @@ function misfit(r, m) {
         return `no ${m.scorer} score for session "${m.session ?? ""}" (scored: ${sessions.join(", ")})`;
     return `this review has no ${m.scorer} score`;
 }
-/** The instructions file a rule names, as a full path; undefined when it is not a CLAUDE.md Watchful may write. */
-function ruleFile(file, cwd, userHome) {
+/**
+ * The instructions file a rule names, as a full path; undefined when it is not a CLAUDE.md Watchful may write.
+ * The path comes from the reviewer's report, so it is held to three places: ~/.claude, the folder the review ran
+ * in, and a git repo below the home folder (a week review can name another project's file).
+ */
+export function ruleFile(file, cwd, userHome) {
     if (!/^CLAUDE(\.local)?\.md$/.test(basename(file)))
         return undefined;
+    const full = fullPath(file, cwd, userHome);
+    if (!full)
+        return undefined;
+    const folder = dirname(full);
+    const inReviewFolder = Boolean(cwd) && (folder === resolve(cwd) || folder.startsWith(`${resolve(cwd)}/`));
+    const inOwnRepo = full.startsWith(`${userHome}/`) && repoRoot(folder, userHome) !== undefined;
+    return folder === join(userHome, ".claude") || inReviewFolder || inOwnRepo ? full : undefined;
+}
+function fullPath(file, cwd, userHome) {
     if (file.startsWith("~/"))
         return join(userHome, file.slice(2));
     if (isAbsolute(file))
-        return file;
+        return resolve(file);
     return cwd ? resolve(cwd, file) : undefined;
 }
 /** Act on the user's answer to the offered rule; returns the line to show them. */
@@ -68,8 +82,10 @@ async function decide(r, input, userHome, at) {
         return `Recorded: the rule is in ${rule.file}, added by hand. Watchful cannot undo that one.`;
     }
     const file = ruleFile(rule.file, r.cwd, userHome);
-    if (!file)
-        return `Rule not added: Watchful only writes to a CLAUDE.md, and the review named "${rule.file}".`;
+    if (!file) {
+        return "Rule not added: Watchful only writes to a CLAUDE.md in ~/.claude or in one of your projects, " +
+            `and the review named "${rule.file}".`;
+    }
     const plan = await planLine(file, `- ${rule.text.replace(/\s+/g, " ")}`);
     if (!plan.lines.length) {
         r.decision = { at, status: "applied", byHand: true, note: input.note };

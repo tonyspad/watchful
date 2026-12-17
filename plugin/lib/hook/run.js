@@ -8,13 +8,13 @@
  * Every failure path exits 0.
  */
 import { join } from "node:path";
-import { analyzeCommand, findSecrets, maxSeverity, segmentFor } from "../analysis/command.js";
+import { analyzeCommand, findSecrets, maxSeverity, redactSecrets, segmentFor } from "../analysis/command.js";
 import { AuditLog } from "../audit/log.js";
-import { salientInput, toolKey } from "../model/session.js";
+import { salientInput } from "../model/session.js";
 import { CARRY, DEFAULT_THRESHOLDS } from "./thresholds.js";
-import { advance, loadState, saveState } from "./state.js";
+import { advance, loadState, saveState, stateKey } from "./state.js";
 import { isQuiet } from "../quiet/index.js";
-import { addBaselineSample, baselineTokens, handoffMessage, handoffPath, hasHandoffSkill, loadBaseline, recommendation, shouldRecommend, } from "./handoff.js";
+import { addBaselineSample, baselineTokens, handoffFile, handoffMessage, handoffPath, hasHandoffSkill, loadBaseline, noteTarget, recommendation, recordHandoffNote, shouldRecommend, } from "./handoff.js";
 import { fitDue, fitMessage, fitStopped, recordFitFollowed, recordFitShown } from "./modelfit.js";
 import { errorLine, MISSING_RE } from "../fixes/filemap.js";
 import { isOff } from "../off/index.js";
@@ -57,7 +57,7 @@ export function evaluate(input, s) {
     const tool = input.tool_name;
     const tin = input.tool_input ?? {};
     const salient = salientInput(tool, tin);
-    const key = toolKey(tool, tin);
+    const key = stateKey(tool, tin);
     // A failed call carries its error text; a call the user or a timeout stopped is not a failure.
     const failed = input.hook_event_name === "PostToolUseFailure" && !input.is_interrupt;
     const resp = input.error ?? responseText(input.tool_response);
@@ -162,7 +162,10 @@ export function evaluate(input, s) {
 async function promptNote(input, s, home, bin, audit) {
     const baseline = baselineTokens(await loadBaseline(home));
     if (shouldRecommend(s, baseline)) {
-        const context = recommendation(s, baseline, handoffPath(home, input.cwd), hasHandoffSkill());
+        const path = handoffPath(home, input.cwd);
+        const context = recommendation(s, baseline, path, hasHandoffSkill());
+        // The path Claude is asked to write to goes on the list a session start resumes from (./handoff.ts).
+        await recordHandoffNote(home, path).catch(() => undefined);
         s.handoffNudge = { ts: new Date().toISOString(), context: s.lastContext ?? 0 };
         await audit.append("handoff-recommended", {
             sessionId: input.session_id,
@@ -225,8 +228,9 @@ async function recordFlags(flags, input, s, audit) {
             tripwire: f.tripwire,
             severity: f.severity,
             summary: f.summary,
-            evidence: f.evidence,
-            detail: f.detail,
+            // A command or an error line can carry a key or a password; neither is written to the log.
+            evidence: redactSecrets(f.evidence),
+            detail: f.detail === undefined ? undefined : redactSecrets(f.detail),
             repeat,
         });
         if (!repeat)
@@ -236,16 +240,16 @@ async function recordFlags(flags, input, s, audit) {
 export async function runHook(raw, home, bin = "watchful") {
     // The kill switch (ADR-0029): no audit entry, no note for the user, no handoff note.
     if (await isOff(home))
-        return { flags: [], notified: 0 };
+        return { flags: [] };
     let input;
     try {
         input = JSON.parse(raw);
     }
     catch {
-        return { flags: [], notified: 0 };
+        return { flags: [] };
     }
     if (!input.session_id || !input.transcript_path)
-        return { flags: [], notified: 0 };
+        return { flags: [] };
     const audit = new AuditLog(join(home, "audit"));
     const s = await loadState(home, input.session_id, input.transcript_path);
     await advance(s);
@@ -262,7 +266,7 @@ export async function runHook(raw, home, bin = "watchful") {
         const hushed = await isQuiet(home, input.session_id);
         const note = hushed ? {} : await promptNote(input, s, home, bin, audit);
         await saveState(home, s);
-        return { flags: [], notified: 0, ...note };
+        return { flags: [], ...note };
     }
     if (input.hook_event_name === "Stop") {
         await audit.append("session-stop", {
@@ -274,7 +278,14 @@ export async function runHook(raw, home, bin = "watchful") {
             oversized: s.oversized ?? 0,
         });
         await saveState(home, s);
-        return { flags: [], notified: 0 };
+        return { flags: [] };
+    }
+    // A handoff note Claude just wrote goes on the list a session start resumes from (./handoff.ts).
+    if (input.hook_event_name === "PostToolUse" && input.tool_name) {
+        const file = handoffFile(input.tool_name, input.tool_input ?? {});
+        const target = file ? noteTarget(file, input.cwd) : undefined;
+        if (target)
+            await recordHandoffNote(home, target).catch(() => undefined);
     }
     if (input.tool_name === "Bash" && typeof input.tool_input?.command === "string" && !input.is_interrupt) {
         s.offerDue = (await momentFor(home, input.cwd, input.tool_input.command, allOutput(input))) ?? s.offerDue;
@@ -282,5 +293,5 @@ export async function runHook(raw, home, bin = "watchful") {
     const flags = evaluate(input, s);
     await recordFlags(flags, input, s, audit);
     await saveState(home, s);
-    return { flags, notified: 0 };
+    return { flags };
 }

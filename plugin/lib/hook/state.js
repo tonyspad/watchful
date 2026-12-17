@@ -1,7 +1,11 @@
 /**
  * Per-session incremental state for the live hook. Small JSON under ~/.watchful/state/.
  * Updated from the transcript tail on every hook call, so each call is O(new records).
+ *
+ * The file holds counts, never content: a repeated tool call is remembered by a hash of its input
+ * (`stateKey`), so no shell command or file path is written here, and at most `MAX_CALLS` are kept.
  */
+import { createHash } from "node:crypto";
 import { open, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { contentBlocks, parseRecord } from "../transcript/index.js";
@@ -9,6 +13,23 @@ import { writeAtomic } from "../util/fs.js";
 import { contextOf, toolKey } from "../model/session.js";
 import { CHEAPER, isTopTier, usd } from "../model/pricing.js";
 import { FIT } from "./thresholds.js";
+/** How many distinct tool calls a session's state remembers. The least recently made is dropped first. */
+export const MAX_CALLS = 500;
+/**
+ * A tool call's key in the saved state: the tool's name and a short hash of its input. Two calls with the same
+ * key are the same step repeated (`toolKey`), and the input itself stays out of the file.
+ */
+export const stateKey = (name, input) => `${name}:${createHash("sha256").update(toolKey(name, input)).digest("hex").slice(0, 16)}`;
+/** The count for `key`, made the most recent one; the oldest is dropped past `MAX_CALLS`. */
+function touch(calls, key) {
+    const c = calls[key] ?? { n: 0, errors: 0 };
+    delete calls[key];
+    calls[key] = c;
+    const keys = Object.keys(calls);
+    if (keys.length > MAX_CALLS)
+        delete calls[keys[0]];
+    return c;
+}
 function stateDir(home) {
     return join(home, "state");
 }
@@ -17,7 +38,7 @@ export async function loadState(home, sessionId, transcriptPath) {
     try {
         const s = JSON.parse(await readFile(p, "utf8"));
         if (s.transcriptPath === transcriptPath)
-            return s;
+            return withoutContent(s);
     }
     catch {
         /* fresh */
@@ -35,6 +56,15 @@ export async function loadState(home, sessionId, transcriptPath) {
         notifiedCarry: false,
         updatedAt: new Date().toISOString(),
     };
+}
+/**
+ * A state file written before version 0.3.0 keyed its counts by the tool input itself. Those counts are dropped
+ * on the first load, so the input is gone at the next save; the session's totals are kept.
+ */
+function withoutContent(s) {
+    if (!Object.keys(s.calls).some((k) => k.includes("\u0000")))
+        return s;
+    return { ...s, calls: {}, pending: {}, nudges: s.nudges.map((n) => ({ ...n, key: "" })) };
 }
 export async function saveState(home, s) {
     s.updatedAt = new Date().toISOString();
@@ -183,7 +213,7 @@ function fold(s, rec) {
                 continue;
             const tu = b;
             const input = (tu.input && typeof tu.input === "object" ? tu.input : {});
-            const key = toolKey(tu.name, input);
+            const key = stateKey(tu.name, input);
             const job = fitJob(s, rec);
             if (job)
                 job.calls++;
@@ -191,9 +221,7 @@ function fold(s, rec) {
             const ids = Object.keys(pending);
             if (ids.length > MAX_PENDING)
                 delete pending[ids[0]];
-            const c = (s.calls[key] ??= { n: 0, errors: 0, resultBytes: 0 });
-            c.n++;
-            c.lastTs = rec.timestamp;
+            touch(s.calls, key).n++;
         }
     }
     else if (rec.type === "user") {
@@ -211,19 +239,13 @@ function fold(s, rec) {
             if (!key)
                 continue;
             delete pending[tr.tool_use_id];
-            const c = (s.calls[key] ??= { n: 0, errors: 0, resultBytes: 0 });
             if (tr.is_error)
-                c.errors++;
-            const text = typeof tr.content === "string" ? tr.content : JSON.stringify(tr.content ?? "");
-            c.resultBytes += Buffer.byteLength(text, "utf8");
+                touch(s.calls, key).errors++;
         }
-        if (!sawResult && rec.timestamp) {
-            s.lastUserMessageTs = rec.timestamp;
-            if (typedByUser(rec, blocks)) {
-                s.userMessages = (s.userMessages ?? 0) + 1;
-                if (!rec.isSidechain)
-                    fitNextJob(s);
-            }
+        if (!sawResult && rec.timestamp && typedByUser(rec, blocks)) {
+            s.userMessages = (s.userMessages ?? 0) + 1;
+            if (!rec.isSidechain)
+                fitNextJob(s);
         }
     }
     else if (rec.type === "system" && rec.subtype === "compact_boundary") {

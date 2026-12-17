@@ -81,7 +81,7 @@ function addCall(b, turn, tu) {
     b.callById.set(call.id, call);
     turn.toolCallIds.push(call.id);
 }
-/** An assistant record as one turn: its text, thinking and tool calls. */
+/** An assistant record as one turn: its text and tool calls. Thinking is not kept: nothing reads it. */
 function addTurn(b, rec) {
     // Split records of one API message repeat its usage: attribute it to the first record only.
     const msgId = rec.message?.id;
@@ -94,17 +94,11 @@ function addTurn(b, rec) {
         model: rec.message?.model,
         usage: repeat ? undefined : rec.message?.usage,
         texts: [],
-        thinking: [],
         toolCallIds: [],
     };
     for (const blk of contentBlocks(rec)) {
         if (blk.type === "text")
             turn.texts.push(blk.text);
-        else if (blk.type === "thinking") {
-            const t = blk.thinking;
-            if (t)
-                turn.thinking.push(t);
-        }
         else if (blk.type === "tool_use")
             addCall(b, turn, blk);
     }
@@ -136,8 +130,6 @@ function addUser(b, rec) {
         call.isError = Boolean(tr.is_error);
         call.resultText = resultToText(tr.content);
         call.resultBytes = Buffer.byteLength(call.resultText, "utf8");
-        if (rec.toolUseResult)
-            call.toolUseResult = rec.toolUseResult;
     }
 }
 export async function buildSession(file) {

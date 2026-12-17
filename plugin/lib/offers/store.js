@@ -8,6 +8,8 @@ import { HOME_PROJECT, repoName } from "../util/repo.js";
 import { DAY_MS } from "../util/time.js";
 /** A parked offer that no moment has surfaced is shown after this long, at the next prompt in its project. */
 export const DEADLINE_MS = 7 * DAY_MS;
+/** A parked change and its reason are one line each, at most this long: Claude later reads them out. */
+export const PARK_MAX_CHARS = { text: 500, why: 300 };
 /** An offer that got no answer is shown this many times in all, `DEADLINE_MS` apart, then it stops. */
 export const MAX_SHOWN = 2;
 /**

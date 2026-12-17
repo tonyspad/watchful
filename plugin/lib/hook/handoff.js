@@ -14,9 +14,10 @@
  * (counted 2026-11-14), under the 20% bar, and half the notes fired below 2.5x.
  */
 import { existsSync } from "node:fs";
+import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
-import { readJsonOr, writeAtomic } from "../util/fs.js";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { appendPrivate, readJsonl, readJsonOr, writeAtomic } from "../util/fs.js";
 import { kTokens, NEXT, note } from "../util/note.js";
 import { localDay } from "../util/time.js";
 export const HANDOFF = {
@@ -68,7 +69,16 @@ export const hasHandoffSkill = (skills = process.env.WATCHFUL_CLAUDE_SKILLS?.spl
 /** A file named like a handoff note. */
 export const isHandoffFile = (path) => /handoff[^/]*\.md$/i.test(path);
 /** A shell redirect or `tee` into a file named like a handoff note. Reading one with `cat` is not a write. */
-const SHELL_WRITE = /(?:>>?|\btee\s+(?:-a\s+)?)\s*["']?[^\s"'|;&]*handoff[^/\s"'|;&]*\.md/i;
+const SHELL_WRITE = /(?:>>?|\btee\s+(?:-a\s+)?)\s*["']?([^\s"'|;&]*handoff[^/\s"'|;&]*\.md)/i;
+/** The file a tool call wrote, as the call named it, when it is named like a handoff note. */
+export function handoffFile(tool, input) {
+    if (tool === "Write" || tool === "Edit") {
+        return typeof input.file_path === "string" && isHandoffFile(input.file_path) ? input.file_path : undefined;
+    }
+    if (tool === "Bash" && typeof input.command === "string")
+        return SHELL_WRITE.exec(input.command)?.[1];
+    return undefined;
+}
 /**
  * Whether a tool call writes a handoff (ADR-0052 item 1): the handoff skill was loaded, whatever file it then
  * writes to, or a file named like a handoff note was written with Write, Edit or the shell.
@@ -76,9 +86,52 @@ const SHELL_WRITE = /(?:>>?|\btee\s+(?:-a\s+)?)\s*["']?[^\s"'|;&]*handoff[^/\s"'
 export function writesHandoff(tool, input) {
     if (tool === "Skill")
         return typeof input.skill === "string" && /(^|:)handoff$/.test(input.skill);
-    if (tool === "Write" || tool === "Edit")
-        return typeof input.file_path === "string" && isHandoffFile(input.file_path);
-    return tool === "Bash" && typeof input.command === "string" && SHELL_WRITE.test(input.command);
+    return handoffFile(tool, input) !== undefined;
+}
+/**
+ * The handoff notes Watchful saw Claude write on this machine: one `{ path, at }` per line. A session start
+ * points Claude at a note in a project's .scratch folder, or moves one out of it, only when the note is on this
+ * list. A file that came with a clone or a download is not on it, so it is never handed to Claude to continue.
+ */
+const writtenFile = (home) => join(home, "handoffs", "written.jsonl");
+/** A path with its links resolved, so /tmp and /private/tmp name the same note. The file may not exist yet. */
+export async function notePath(path) {
+    const full = resolve(path);
+    try {
+        return await realpath(full);
+    }
+    catch {
+        return join(await realpath(dirname(full)).catch(() => dirname(full)), basename(full));
+    }
+}
+/** The full path of a note a tool call named: `~/` and paths from the session's folder are resolved. */
+export function noteTarget(file, cwd, userHome = homedir()) {
+    if (file.startsWith("~/"))
+        return join(userHome, file.slice(2));
+    if (isAbsolute(file))
+        return file;
+    // A shell variable cannot be resolved here; such a note is simply not on the list.
+    return cwd && !file.includes("$") ? resolve(cwd, file) : undefined;
+}
+/** The paths on the list. */
+export async function knownHandoffNotes(home) {
+    const entries = await readJsonl(writtenFile(home));
+    return new Set(entries.map((e) => e.path).filter((p) => typeof p === "string"));
+}
+/** Put a note on the list, once. */
+export async function recordHandoffNote(home, path, now = new Date()) {
+    const full = await notePath(path);
+    if ((await knownHandoffNotes(home)).has(full))
+        return;
+    await appendPrivate(writtenFile(home), `${JSON.stringify({ path: full, at: now.toISOString() })}\n`);
+}
+/** Drop the notes that no longer exist (moved by the sweep, or deleted), so the list stays short. */
+export async function forgetMissingNotes(home) {
+    const entries = await readJsonl(writtenFile(home));
+    const kept = entries.filter((e) => typeof e.path === "string" && existsSync(e.path));
+    if (kept.length === entries.length)
+        return;
+    await writeAtomic(writtenFile(home), kept.map((e) => `${JSON.stringify(e)}\n`).join(""));
 }
 /** The note the user is shown directly when the recommendation fires (ADR-0058 item 1, ADR-0060 item 1). */
 export function handoffMessage(s, baseline) {

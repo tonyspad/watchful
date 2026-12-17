@@ -57,7 +57,6 @@ export async function discoverTranscripts(root = claudeProjectsDir(), opts = {})
                     projectSlug: slug,
                     sessionId: entry.replace(/\.jsonl$/, ""),
                     isSubagent: false,
-                    sizeBytes: s.size,
                     mtimeMs: s.mtimeMs,
                 });
                 continue;
@@ -82,7 +81,6 @@ export async function discoverTranscripts(root = claudeProjectsDir(), opts = {})
                     projectSlug: slug,
                     sessionId: entry,
                     isSubagent: true,
-                    sizeBytes: s.size,
                     mtimeMs: s.mtimeMs,
                 });
             }

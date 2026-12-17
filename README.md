@@ -62,24 +62,38 @@ Watchful installs at the user level, so it is active in every project: the termi
 
 ## What it reads and writes
 
-- **Reads:** your Claude session transcripts in `~/.claude/projects`. It never changes them.
-- **Writes:** its own folder, `~/.watchful/` (saved reviews, your ratings, handoff notes, a log).
-- **Changes a project's `CLAUDE.md` or adds a skill only with your approval.** `/watchful:undo` removes an
-  approved rule.
-- **Has no server.** Reviews run in your own Claude Code session, under your Claude plan. `/watchful:page`
-  publishes a review as a private page on claude.ai, and only when you run it.
+- **Reads:** your Claude session transcripts in `~/.claude/projects` and your prompt history in
+  `~/.claude/history.jsonl`. It never changes them. It also reads the names of your installed skills, and in a
+  week review it runs read-only `git` commands in the projects you worked in.
+- **Writes:** its own folder, `~/.watchful/` (saved reviews, your ratings, handoff notes, counts per session,
+  an activity log). Only your account can read it. Session counts and scan reports are deleted after 30 days.
+- **Changes your files only with your approval.** On a yes it can add a rule to a `CLAUDE.md`, add "ask first"
+  entries to `~/.claude/settings.json`, or turn off unused connectors in a project's
+  `.claude/settings.local.json`. `/watchful:undo` removes any of them. Skills are written by Claude, with your
+  approval at the time.
+- **Moves its own old handoff notes.** A handoff note Claude wrote in a project's `.scratch` folder is moved
+  to `~/.watchful/trash/` 7 days after its last change, and deleted 30 days later. Notes you wrote yourself and
+  notes tracked in git are left alone.
+- **Runs five hooks.** One at session start, one at each prompt, and three in the background after tool calls
+  and replies. None can block a tool call or a prompt.
+- **Has no server and makes no network call.** Reviews run in your own Claude Code session, under your Claude
+  plan. `/watchful:page` publishes a review as a private page on claude.ai, and only when you run it.
+
+`SECURITY.md` lists every read, write and program Watchful can run, and a test holds the code to it.
 
 ## What it costs
 
 Watchful has no charge of its own. Reviews use tokens from your Claude plan, and run only when you ask or after
 you choose `/watchful:week always`.
 
-- **Every session:** about 583 tokens (Claude Code's own estimate, from `claude plugin details`).
+- **Every session:** about 440 to 610 tokens. Both are Claude Code's own estimates from
+  `claude plugin details watchful` on 2026-12-16: 438 in a clean config folder and 606 on a signed-in machine.
+  The estimate varies by setup, so run the command to see yours.
 - **A session review:** about 14,000 tokens (4 reviews counted: 11,600 to 16,900).
 - **A week review:** about 51,000 tokens (9 reviews counted: 42,800 to 62,700).
-- **A short week review:** about 34,000 tokens (one run counted).
+- **A short week review:** about 34,000 tokens (an estimate from one run).
 - **Everything else** (the notes Watchful shows you, the weekly numbers, the daily scan) runs without a model.
-  A note that asks Claude to act adds a few lines to one reply.
+  A note that asks Claude to act adds 60 to 450 tokens to one prompt (`ARCHITECTURE.md` lists each one).
 
 The review figures were measured on 2026-12-07 from one user's saved reviews.
 
@@ -103,11 +117,60 @@ To pause Watchful without removing it, run `/watchful:off`.
 
 ## Limits
 
-- Tested on a Mac with Claude Code only. Windows and Codex are not supported.
-- It reads Claude's default folder, `~/.claude`. If you moved it with `CLAUDE_CONFIG_DIR`, Watchful sees no sessions.
+- Tested on a Mac with Claude Code only. Linux, Windows, claude.ai, Cowork and Codex are not supported.
+- It reads Claude's default folder, `~/.claude`. If you moved it with `CLAUDE_CONFIG_DIR`, set
+  `WATCHFUL_CLAUDE_PROJECTS` to the new `projects` folder, or Watchful sees no sessions.
+- Changing a threshold means editing a constant and rebuilding (`ARCHITECTURE.md`, "Tunables"). There is no
+  configuration file yet.
 - A week review run on Sonnet may omit its three closing lines.
 - It counts tokens per model. It cannot see your plan's usage limit, so it does not say how close you are.
 - Not yet tested by a second user on a fresh install.
+
+## For platform teams
+
+Everything a reviewer needs is in this repository: the source (`src/`), the tests (`test/`), the compiled copy
+that runs (`plugin/lib/`), and three pages written for you.
+
+| Read | For |
+|---|---|
+| `SECURITY.md` | What Watchful can read, write, run and send, and its known limits. |
+| `ARCHITECTURE.md` | The hooks, every note that can enter Claude's context with its size, the code map, and the table of tunables. |
+| `CONTRIBUTING.md` | Building, testing and changing it. |
+
+**Verify what you install.** The compiled copy is built from the source in the same commit:
+
+```
+git clone https://github.com/tonyspad/watchful && cd watchful
+npm ci
+npm run check                               # typecheck and tests
+npm run build:plugin && git status --short  # no output: plugin/lib matches src
+claude plugin validate ./plugin
+```
+
+**Install it for a team, pinned to a commit.** In managed settings (or a project's `.claude/settings.json`),
+add the marketplace with the commit you reviewed, and enable the plugin:
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "watchful": {
+      "source": { "source": "github", "repo": "tonyspad/watchful", "sha": "<the 40-character commit you reviewed>" }
+    }
+  },
+  "enabledPlugins": { "watchful@watchful": true }
+}
+```
+
+These keys are from Claude Code's settings documentation (read 2026-12-16). The example has not been run on a
+managed account; check it against your Claude Code version before rollout.
+
+- **Updates.** An installed copy changes only when the plugin's version changes, and Claude Code does not
+  auto-update third-party marketplaces by default. With a `sha` pin, nothing changes until you move the pin.
+- **Hooks.** If your policy sets `allowManagedHooksOnly`, plugin hooks do not run unless you allow them, and
+  Watchful's notes will not appear. The review commands still work.
+- **Try it first** without installing: `claude --plugin-dir ./plugin` loads a working copy for one session, and
+  `WATCHFUL_HOME` points its data at a folder of your choice.
+- **Turn it off.** `/watchful:off` stops everything for a user and keeps their approved fixes.
 
 ## Feedback and license
 

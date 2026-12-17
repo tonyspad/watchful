@@ -9,12 +9,16 @@
  * ~/.watchful/handoffs (./handoff.ts, handoffPath), and the project's Claude memory folder, where a handoff
  * skill keeps its resume point. The newest file wins. With no fresh note nothing is added, so an ordinary
  * /clear or new session costs no tokens.
+ *
+ * A note in .scratch counts only when Watchful saw Claude write it on this machine (./handoff.ts,
+ * knownHandoffNotes). The project folder can hold files the user never wrote, from a clone or a download, and
+ * Claude is never pointed at one of those. The other two places are outside every project.
  */
 import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { claudeProjectsDir } from "../transcript/index.js";
 import { isOff } from "../off/index.js";
-import { isHandoffFile } from "./handoff.js";
+import { isHandoffFile, knownHandoffNotes, notePath } from "./handoff.js";
 import { NEXT, note as userNote } from "../util/note.js";
 import { plural } from "../util/text.js";
 import { DAY_MS } from "../util/time.js";
@@ -49,12 +53,24 @@ async function freshResumePoints(dir, since) {
     }
     return out;
 }
+/** The fresh notes in the project's .scratch folder that Watchful saw Claude write. */
+async function freshScratchNotes(home, cwd, since) {
+    const found = await freshFiles(join(cwd, ".scratch"), isHandoffFile, since);
+    if (!found.length)
+        return [];
+    const known = await knownHandoffNotes(home);
+    const out = [];
+    for (const f of found)
+        if (known.has(await notePath(f.path)))
+            out.push(f);
+    return out;
+}
 /** The newest handoff note for this folder written inside the window, if any. */
 export async function findResumeNote(home, cwd, now = new Date(), projects, windowMs = RESUME_WINDOW_MS) {
     const since = now.getTime() - windowMs;
     const project = `${basename(cwd)}-`;
     const found = [
-        ...(await freshFiles(join(cwd, ".scratch"), isHandoffFile, since)),
+        ...(await freshScratchNotes(home, cwd, since)),
         ...(await freshFiles(join(home, "handoffs"), (n) => n.startsWith(project) && n.endsWith(".md"), since)),
         ...(await freshResumePoints(memoryDir(cwd, projects), since)),
     ];

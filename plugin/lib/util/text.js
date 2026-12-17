@@ -6,11 +6,6 @@ export function clip(s, n) {
     const one = oneLine(s);
     return one.length <= n ? one : `${one.slice(0, n - 1).trimEnd()}…`;
 }
-/** One line, the first `n` characters plus "..." when cut. Used in plain-text summaries and model prompts. */
-export function truncate(s, n) {
-    const one = oneLine(s);
-    return one.length > n ? one.slice(0, n) + "..." : one;
-}
 /** First letter upper case; an empty string stays empty. */
 export const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 /** "1 file", "2 files"; pass `many` for an irregular plural. */

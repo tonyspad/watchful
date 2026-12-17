@@ -35,8 +35,9 @@ const money = (n) => `$${n.toFixed(2)}`;
 /** The note the user is shown (ADR-0062 item 3, layout ADR-0060 item 1). Effort is named only when known and high. */
 export function fitMessage(s) {
     const high = s.effort !== undefined && HIGH_EFFORT.has(s.effort);
+    const atEffort = high ? ` at ${s.effort} effort` : "";
     const f = s.fit ?? { cost: 0, cheaper: 0 };
-    return note(`this session's first ${FIT.jobs} requests were small jobs on ${modelName(s.model)}${high ? ` at ${s.effort} effort` : ""}.`, ["Cost", `about ${money(f.cost)} so far at API prices; about ${money(f.cheaper)} on ${CHEAPER.name}.`], [NEXT, `type /model ${CHEAPER.alias}${high ? ", then /effort low," : ""} for small jobs like these.`]);
+    return note(`this session's first ${FIT.jobs} requests were small jobs on ${modelName(s.model)}${atEffort}.`, ["Cost", `about ${money(f.cost)} so far at API prices; about ${money(f.cheaper)} on ${CHEAPER.name}.`], [NEXT, `type /model ${CHEAPER.alias}${high ? ", then /effort low," : ""} for small jobs like these.`]);
 }
 const KEEP = 20;
 const file = (home) => join(home, "modelfit.json");

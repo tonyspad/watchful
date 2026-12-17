@@ -3,10 +3,10 @@
  * `review-input` opens the record with what was asked and the numbers at that moment. The report is read back
  * later from the reviewer's own transcript, which Claude Code keeps beside the session that asked. No model.
  */
-import { readdir, readFile, writeFile, mkdir } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { claudeProjectsDir, sessionFile } from "../transcript/index.js";
-import { parseJsonl, readJsonOr, writeAtomic } from "../util/fs.js";
+import { parseJsonl, PRIVATE_FILE, privateDir, readJsonOr, writeAtomic } from "../util/fs.js";
 import { DAY_MS, localDay } from "../util/time.js";
 import { parseReport } from "./report.js";
 const dir = (home) => join(home, "reviews", "self");
@@ -20,12 +20,12 @@ export async function loadReviews(home) {
 export const writeReview = (home, r) => writeAtomic(fileOf(home, r.id), `${JSON.stringify(r, null, 2)}\n`);
 /** Save a new review under the next free id for its day. Two sessions asking at once get different ids. */
 export async function openReview(home, r) {
-    await mkdir(dir(home), { recursive: true });
+    await privateDir(dir(home));
     const day = localDay(new Date(r.at));
     for (let n = 1;; n++) {
         const saved = { id: `${day}-${n}`, ...r };
         try {
-            await writeFile(fileOf(home, saved.id), `${JSON.stringify(saved, null, 2)}\n`, { flag: "wx" });
+            await writeFile(fileOf(home, saved.id), `${JSON.stringify(saved, null, 2)}\n`, { flag: "wx", mode: PRIVATE_FILE });
             return saved;
         }
         catch (e) {

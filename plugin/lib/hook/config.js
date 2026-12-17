@@ -1,8 +1,3 @@
-/**
- * The Watchful hook set, which the plugin ships (ADR-0035). `npm run build:plugin` writes it to
- * plugin/hooks/hooks.json; Watchful never edits ~/.claude/settings.json.
- */
-const MARKER = "hook-run --watchful";
 /** The hook events and their timing. `command` runs the CLI's `hook-run --watchful`. */
 function hookSet(command) {
     return {
@@ -30,7 +25,7 @@ export function pluginHooks() {
                 matcher,
                 hooks: [{ type: "command", command: `${bin} session-start`, timeout: 5 }],
             })),
-            ...hookSet(`${bin} ${MARKER}`),
+            ...hookSet(`${bin} hook-run --watchful`),
         },
     };
 }

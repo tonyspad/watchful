@@ -9,6 +9,7 @@ import { runHook } from "./hook/run.js";
 import { resumePlan } from "./hook/resume.js";
 import { sweepPlan } from "./hook/sweep.js";
 import { firstRun, scanAndSave, sessionStart } from "./firstrun/index.js";
+import { tidyLine } from "./tidy/index.js";
 import { AuditLog } from "./audit/log.js";
 import { watchfulHome } from "./util/home.js";
 import { undoPageFix } from "./fixes/index.js";
@@ -39,9 +40,13 @@ async function cmdScan(args) {
     const daysArg = args.find((a) => a.startsWith("--days="));
     const days = intFlag(daysArg?.split("=")[1], "--days", 30);
     const started = Date.now();
-    const { result: r, offers, connectorOffers, file } = await scanAndSave(watchfulHome(), days);
-    if (args.includes("--quiet"))
+    const { result: r, offers, connectorOffers, file, tidied } = await scanAndSave(watchfulHome(), days);
+    // The detached daily scan prints only this line, into its log, so what was deleted is on record.
+    if (args.includes("--quiet")) {
+        if (tidyLine(tidied))
+            console.log(tidyLine(tidied));
         return;
+    }
     const secs = ((Date.now() - started) / 1000).toFixed(1);
     const skills = r.skillCandidates.slice(0, 6).map((c) => `  ${c.name.padEnd(36)} ${String(c.occurrences).padStart(3)} runs  ` +
         `${String(c.sessions).padStart(3)} sessions  ${c.kind}${c.existing ? `  (covered by ${c.existing})` : ""}`);
@@ -55,6 +60,7 @@ async function cmdScan(args) {
             `(${connectorOffers.length} newly parked as connector offers)`,
         ``,
         `saved  ${file}`,
+        ...(tidyLine(tidied) ? [tidyLine(tidied)] : []),
     ].join("\n"));
 }
 /** `/watchful:undo [id]`: undo one saved fix, or list the ones that can be undone. */
@@ -165,23 +171,6 @@ async function cmdHookRun() {
     catch {
         /* never block the agent */
     }
-}
-async function cmdAudit(args) {
-    const log = new AuditLog(join(watchfulHome(), "audit"));
-    if (args[0] === "verify") {
-        const v = await log.verify();
-        if (!v.entries && v.broken === null) {
-            console.log("The audit log is empty: nothing has been logged yet. " +
-                "Watchful adds an entry when it flags something Claude ran or shows an offer.");
-        }
-        else {
-            console.log(v.broken === null
-                ? `audit chain intact: ${v.entries} entries`
-                : `audit chain BROKEN at seq ${v.broken} (${v.entries} entries verified before it)`);
-        }
-        return;
-    }
-    console.log("usage: watchful audit verify");
 }
 /** `watchful digest --session <id> | --week [--since YYYY-MM-DD]`: the reviewer's input, built without a model. */
 async function cmdDigest(args) {
@@ -431,9 +420,6 @@ try {
         case "hook-run":
             await cmdHookRun();
             break;
-        case "audit":
-            await cmdAudit(rest);
-            break;
         case "off":
             console.log(offMessage(await turnOff(watchfulHome())));
             break;
@@ -505,8 +491,7 @@ try {
                 "changes parked for another project, and skill offers\n" +
                 "  pick start | add | answer   the blind pick made before a skill is installed\n" +
                 "  connectors [--days=N] | off <id>   claude.ai connectors each project loads and calls; " +
-                "off: the yes to a connector offer\n" +
-                "  audit verify     check the hash chain of ~/.watchful/audit/");
+                "off: the yes to a connector offer");
             process.exit(cmd ? 1 : 0);
     }
 }

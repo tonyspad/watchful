@@ -3,7 +3,7 @@
  * session or for the rest of today (banners were removed by ADR-0041). Lighter than the kill switch: Watchful keeps
  * watching, so the week review stays current. State lives in ~/.watchful/quiet.json.
  */
-import { mkdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { logFeedback } from "../feedback/index.js";
 import { localDay } from "../util/time.js";
@@ -31,7 +31,6 @@ export async function quiet(home, opts, now = new Date()) {
         s.day = localDay(now);
     else
         s.sessions = [...s.sessions.filter((x) => x !== opts.sessionId), opts.sessionId].slice(-KEEP);
-    await mkdir(home, { recursive: true });
     await writeAtomic(file(home), JSON.stringify(s));
     await logFeedback(home, { kind: "quiet", scope: today ? "today" : "session" });
     return today

@@ -1,0 +1,22 @@
+{
+  "name": "watchful",
+  "version": "0.3.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Helps you get better at building with Claude Code: reviews your sessions, turns repeated work into skills, and keeps token spend down. Runs on your machine.",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx src/cli.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "check": "npm run typecheck && npm test",
+    "build:plugin": "tsx scripts/plugin-build.ts"
+  },
+  "engines": { "node": ">=20" },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vitest": "^4.1.12"
+  }
+}

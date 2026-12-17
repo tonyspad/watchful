@@ -5,16 +5,20 @@
  * as uncommitted work.
  *
  * At session start, a note at one of those paths that was last changed 7 or more days ago is moved to
- * ~/.watchful/trash/handoffs, where it is kept 30 days and then deleted. A note tracked in git is the user's
- * record and stays. The Claude memory folder is never touched: a resume point there is one file, updated in
- * place. Nothing here can block a session: a file that will not move is skipped.
+ * ~/.watchful/trash/handoffs, where it is kept 30 days and then deleted. In a project's .scratch folder only a
+ * note Watchful saw Claude write is moved (./handoff.ts, knownHandoffNotes): a file the user put there by hand
+ * stays, whatever its name. A note tracked in git is the user's record and stays. The Claude memory folder is
+ * never touched: a resume point there is one file, updated in place. Nothing here can block a session: a file
+ * that will not move is skipped.
  */
 import { existsSync } from "node:fs";
-import { mkdir, readdir, rename, stat, unlink, utimes } from "node:fs/promises";
+import { readdir, rename, stat, unlink, utimes } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { isOff } from "../off/index.js";
+import { forgetMissingNotes, knownHandoffNotes, notePath } from "./handoff.js";
 import { startInput } from "./resume.js";
+import { privateDir } from "../util/fs.js";
 import { run } from "../util/proc.js";
 import { repoRoot } from "../util/repo.js";
 import { note } from "../util/note.js";
@@ -56,10 +60,17 @@ async function trackedInScratch(cwd) {
         return repoRoot(cwd) ? null : new Set();
     }
 }
-/** The out-of-date notes in the project's .scratch folder that git does not track. */
-async function scratchNotes(cwd, before) {
+/** The out-of-date notes in the project's .scratch folder that Claude wrote and git does not track. */
+async function scratchNotes(home, cwd, before) {
     const dir = join(cwd, ".scratch");
-    const names = await filesBefore(dir, (n) => SCRATCH_NOTE.test(n), before);
+    const old = await filesBefore(dir, (n) => SCRATCH_NOTE.test(n), before);
+    if (!old.length)
+        return [];
+    const known = await knownHandoffNotes(home);
+    const names = [];
+    for (const n of old)
+        if (known.has(await notePath(join(dir, n))))
+            names.push(n);
     if (!names.length)
         return [];
     const tracked = await trackedInScratch(cwd);
@@ -95,7 +106,7 @@ export async function sweepHandoffs(home, cwd, now = new Date()) {
     await emptyOldTrash(trash, now);
     const own = join(home, "handoffs");
     const moves = [
-        ...(cwd ? await scratchNotes(cwd, before) : []).map((path) => ({
+        ...(cwd ? await scratchNotes(home, cwd, before) : []).map((path) => ({
             path,
             name: `${basename(cwd)}-${basename(path)}`,
         })),
@@ -103,11 +114,12 @@ export async function sweepHandoffs(home, cwd, now = new Date()) {
     ];
     if (!moves.length)
         return 0;
-    await mkdir(trash, { recursive: true });
+    await privateDir(trash);
     let moved = 0;
     for (const m of moves)
         if (await moveToTrash(m.path, trash, m.name, now))
             moved++;
+    await forgetMissingNotes(home).catch(() => undefined);
     return moved;
 }
 /** The note the user sees when handoff notes were moved (ADR-0058 item 1). Nothing to do, so it has no "Next". */

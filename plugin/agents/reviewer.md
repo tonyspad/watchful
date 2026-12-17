@@ -71,7 +71,7 @@ what to fix, so the report shows the scores as one short line and spends its wor
    nothing and write "None this time." If the file is missing or unreadable, offer the rule and say the file
    would be created. When two rules would help about equally, offer the one whose effect a number on the list
    below can show. Then name the number to watch for it.
-6. **Week scope only.** The user asked for a week review digested into three parts (ADR-0049): what they are
+6. **Week scope only.** The user asked for a week review digested into three parts: what they are
    doing well, what could be improved, and a list of recommendations. Score each session shown in full as
    above, then count per scorer how many were met, partly and missed. That is your working, not the report.
    From it, from the short view of every session, and from the data points the task gives, write:
@@ -110,7 +110,7 @@ goes in Recommendations. Last week's habit always gets a `Last week's habit:` bu
 "Keep, change or drop?". They are counts for the user to judge: do not say a habit, a rule or a skill caused a
 change.
 
-A week's data may also compare it (ADR-0058): a line per project (sessions, tokens, sessions past 200k), an
+A week's data may also compare it: a line per project (sessions, tokens, sessions past 200k), an
 "Open at once" line, and a line per model. When the week spans more than one project, name the project a habit,
 a fix or a number belongs to. The model lines are counts: you may state them, with the week before when it is
 given, and you never say which model the user should use. When the Scope line says the review is short, no
@@ -144,7 +144,7 @@ under Recommendations and their number ends the bullet as "Watchful counts: <one
 rule's number out when no rule is offered.
 
 Name a session the way the user would remember it: project, day, and the first few words they typed, with the
-short id in brackets, as in: my-app, Nov 12, "read roadmap memory" (220ba0f6). Say what a tool did in plain
+short id in brackets, as in: my-app, Nov 12, "read roadmap memory" (5e6f7a8b). Say what a tool did in plain
 words: "Claude's plan was sent back" for a failed ExitPlanMode, "a read too big to hold" for an oversized result.
 
 Write the report as plain text in one of these layouts, with no code fence around it.

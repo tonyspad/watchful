@@ -26,6 +26,7 @@ import { sharedLines } from "./cofolder.js";
 import { compareLines, weekStats } from "../digest/week.js";
 import { checkProjects, projectRoots, structureLines } from "./structure.js";
 import { skillSuggestion } from "./suggest.js";
+import { redactSecrets } from "../analysis/command.js";
 import { loadReviews, openReview } from "./store.js";
 /** The token cap on each session of a week shown in full. With the 8k week view: 28k at most. */
 const FULL_SESSION_TOKENS = 4_000;
@@ -221,5 +222,6 @@ export async function reviewInput(home, asked, currentSession, now = new Date(),
                 await save(home, { ...o, fileGone: now.toISOString() });
         }
     }
-    return [...built.lines, ...focus, ...history].join("\n\n");
+    // The digest quotes prompts, commands and error lines; a key or a password in one is not handed to the model.
+    return redactSecrets([...built.lines, ...focus, ...history].join("\n\n"));
 }

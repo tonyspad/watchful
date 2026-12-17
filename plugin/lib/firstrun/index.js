@@ -4,13 +4,14 @@
  * it refreshes a scan older than a day so skill suggestions keep up. The backfill is the zero-token scan
  * (about 9 s for 30 days on the first user's Mac), so it runs right away in a detached process with no idle wait.
  */
-import { mkdir, readdir, stat } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { parkConnectorOffers } from "../connectors/index.js";
 import { scan, writeScan } from "../scan/index.js";
 import { parkSkillIdeas } from "../offers/index.js";
 import { claudeProjectsDir } from "../transcript/index.js";
 import { isOff } from "../off/index.js";
+import { tidyHome } from "../tidy/index.js";
 import { readJsonOr, writeAtomic } from "../util/fs.js";
 import { digestWeek } from "../digest/index.js";
 import { saveWeekStats, weekStats } from "../digest/week.js";
@@ -40,7 +41,6 @@ export async function readFirstRun(home) {
     return readJsonOr(firstRunPath(home), null);
 }
 async function writeFirstRun(home, r) {
-    await mkdir(home, { recursive: true });
     await writeAtomic(firstRunPath(home), `${JSON.stringify(r, null, 2)}\n`);
 }
 /** When the newest scan report was written; null when there is none. */
@@ -79,7 +79,10 @@ export async function scanAndSave(home, days = 30) {
     const connectorOffers = await parkConnectorOffers(home, result.connectors);
     // The week's counts, for the weekly note: the hook reads them from a file, never from the transcripts.
     await saveWeek(home).catch(() => undefined);
-    return { result, offers, connectorOffers, file: await writeScan(result, join(home, "reports")) };
+    const file = await writeScan(result, join(home, "reports"));
+    // Once a day is often enough to keep the folder private and to delete what is out of date (src/tidy).
+    const tidied = await tidyHome(home);
+    return { result, offers, connectorOffers, file, tidied };
 }
 /** Count the last 7 days across projects and models, with the 7 days before for the change, and save it. */
 async function saveWeek(home, now = new Date()) {

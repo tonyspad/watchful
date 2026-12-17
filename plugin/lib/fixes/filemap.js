@@ -5,6 +5,7 @@
  * Pure: takes error lines, paths, and the project's file list; returns lines and file text.
  */
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import { escapeRegExp } from "../util/text.js";
 /** An error line that says a file or a command was not found. */
 export const MISSING_RE = /ENOENT|No such file or directory|does not exist|command not found|cannot find the path/i;
 /** Errors that say "does not exist" about something other than a file, and grep output that quotes the phrase. */
@@ -37,7 +38,9 @@ const TEMP_RE = /^\/(private\/)?(tmp|var\/folders)\//;
 /** Whether a missed path is in a temporary folder, where a file map cannot help. */
 export const isTemporary = (path) => TEMP_RE.test(path);
 /** `which X` and friends ask whether a command exists; a "not found" there is an answer, not a guess. */
-const isProbe = (command, tool) => new RegExp(`(^|[;&|]\\s*)(which|command -v|type)\\s[^;&|]*\\b${tool}\\b`).test(command);
+const isProbe = (command, tool) => 
+// The name is escaped (`g++` is a tool) and matched as a whole word.
+new RegExp(`(^|[;&|]\\s*)(which|command -v|type)\\s[^;&|]*(?<!\\w)${escapeRegExp(tool)}(?!\\w)`).test(command);
 /** The tracked file, or folder, whose path ends with the most of `missed`; undefined when none does. */
 function bestMatch(missed, files) {
     const parts = missed.split("/");
@@ -67,7 +70,7 @@ function classifyPath(p, m) {
     const real = bestMatch(relative(m.root, abs), m.files);
     if (!real)
         return { kind: "skip", why: "nowhere" };
-    // "labeling/labeling/x": the subfolder's own path written again from inside it.
+    // "tools/tools/x": the subfolder's own path written again from inside it.
     const doubled = here && !isAbsolute(p) && (p === here || p.startsWith(`${here}/`));
     return doubled ? { kind: "folder", real, startedIn: here } : { kind: "folder", real };
 }

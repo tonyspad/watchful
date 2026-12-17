@@ -1,12 +1,36 @@
-/** File IO every store shares: atomic writes, and reads that skip a torn line or a corrupt file. */
-import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+/**
+ * File IO every store shares: atomic writes, and reads that skip a torn line or a corrupt file.
+ *
+ * Watchful's own files can hold prompts and shell commands, so they are private to the user: files 0600 and
+ * folders 0700. A file that belongs to the user (a CLAUDE.md, a settings file) keeps the mode it has.
+ */
+import { appendFile, mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+export const PRIVATE_FILE = 0o600;
+export const PRIVATE_DIR = 0o700;
+/** Create one of Watchful's own folders, and any missing parents, private to the user. */
+export const privateDir = (dir) => mkdir(dir, { recursive: true, mode: PRIVATE_DIR });
 /** Write through a temp file and rename, so a reader never sees half a file. */
-export async function writeAtomic(file, text, opts = {}) {
-    await mkdir(dirname(file), { recursive: true });
+async function replaceFile(file, text, mode) {
     const tmp = `${file}.watchful-${process.pid}`;
-    await writeFile(tmp, text, opts);
+    await writeFile(tmp, text, mode === undefined ? {} : { mode });
     await rename(tmp, file);
+}
+/** Write one of Watchful's own files: private to the user, and never seen half written. */
+export async function writeAtomic(file, text) {
+    await privateDir(dirname(file));
+    await replaceFile(file, text, PRIVATE_FILE);
+}
+/** Add a line to one of Watchful's own files, private to the user. */
+export async function appendPrivate(file, text) {
+    await privateDir(dirname(file));
+    await appendFile(file, text, { mode: PRIVATE_FILE });
+}
+/** Write a file that belongs to the user. It keeps the mode it had; a new one gets the system's default. */
+export async function writeUserFile(file, text) {
+    await mkdir(dirname(file), { recursive: true });
+    const had = await stat(file).catch(() => null);
+    await replaceFile(file, text, had ? had.mode & 0o777 : undefined);
 }
 /** Parsed JSON, or `fallback` when the file is missing or does not parse. */
 export async function readJsonOr(file, fallback) {

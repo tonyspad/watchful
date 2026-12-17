@@ -5,9 +5,8 @@
  * may also hold kinds the removed local page wrote (tap, open, view, cta, undo, chat, vote, ask): they are
  * still read and counted in the share export, and nothing writes them now.
  */
-import { appendFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { readJsonl, writeAtomic } from "../util/fs.js";
+import { appendPrivate, readJsonl, writeAtomic } from "../util/fs.js";
 import { plural } from "../util/text.js";
 import { DAY_MS, localDay } from "../util/time.js";
 const file = (home) => join(home, "feedback", "events.jsonl");
@@ -17,8 +16,7 @@ const file = (home) => join(home, "feedback", "events.jsonl");
  */
 export async function logFeedback(home, e) {
     try {
-        await mkdir(join(home, "feedback"), { recursive: true });
-        await appendFile(file(home), `${JSON.stringify({ at: new Date().toISOString(), ...e })}\n`, { mode: 0o600 });
+        await appendPrivate(file(home), `${JSON.stringify({ at: new Date().toISOString(), ...e })}\n`);
         return true;
     }
     catch {
@@ -53,7 +51,7 @@ export function shareExport(events, now = new Date()) {
 export async function writeShare(home, now = new Date()) {
     const x = shareExport(await readFeedback(home), now);
     const path = join(home, "feedback", `share-${localDay(now)}.json`);
-    await writeAtomic(path, `${JSON.stringify(x, null, 2)}\n`, { mode: 0o600 });
+    await writeAtomic(path, `${JSON.stringify(x, null, 2)}\n`);
     await logFeedback(home, { kind: "share" });
     const n = Object.values(x.kinds).reduce((a, b) => a + b, 0);
     return {
