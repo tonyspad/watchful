@@ -11,8 +11,21 @@ export const DEFAULT_THRESHOLDS = {
 export const CARRY = { contextTokens: 300_000, minTurns: 200 };
 
 /**
- * When the model-fit note fires (ADR-0062 item 1): the session's first `jobs` requests each stayed within
- * `maxOutput` output tokens and `maxCalls` tool calls, with the context still under `maxContext`. `stopAfter`
- * showings in a row with no switch end the note for good (item 4).
+ * When the model-fit note fires (ADR-0064 item 1): at least `jobs` requests are finished, every one was chat or
+ * document work on a top model, and the saving per request so far, over `paybackJobs` more requests, covers the
+ * cache the cheaper model would re-write. `stopAfter` showings in a row with no switch pause the note for
+ * `pauseDays` days (item 4).
  */
-export const FIT = { jobs: 5, maxOutput: 1500, maxCalls: 3, maxContext: 60_000, stopAfter: 3 };
+export const FIT = { jobs: 5, paybackJobs: 5, stopAfter: 3, pauseDays: 10 };
+
+/** Tools that make a request more than chat or document work (ADR-0064 item 2). */
+export const HEAVY_TOOLS = new Set(["Bash", "Agent", "Task", "Workflow", "NotebookEdit"]);
+
+/** Tools that mark a request as planning, which the note never counts as chat (ADR-0064 item 3). */
+export const PLAN_TOOLS = new Set(["EnterPlanMode", "ExitPlanMode"]);
+
+/** Tools that write a file. Writing a file that is not prose is heavy work. */
+export const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit"]);
+
+/** Files the note counts as documents. */
+export const PROSE_FILE = /\.(md|mdx|txt|rst|rtf|docx?)$/i;

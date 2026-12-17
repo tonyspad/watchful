@@ -12,7 +12,7 @@ import { contentBlocks, parseRecord, type TranscriptRecord } from "../transcript
 import { writeAtomic } from "../util/fs.js";
 import { contextOf, toolKey } from "../model/session.js";
 import { CHEAPER, isTopTier, usd } from "../model/pricing.js";
-import { FIT } from "./thresholds.js";
+import { EDIT_TOOLS, HEAVY_TOOLS, PLAN_TOOLS, PROSE_FILE } from "./thresholds.js";
 
 interface CallStat { n: number; errors: number }
 
@@ -37,17 +37,26 @@ function touch(calls: Record<string, CallStat>, key: string): CallStat {
 }
 
 /** One request and the work it caused, as the model-fit note counts it. */
-export interface Job { out: number; calls: number; errors: number; turns: number }
+export interface Job {
+  /** Assistant records so far: 0 means no reply yet. */
+  turns: number;
+  /** Tool calls that failed. */
+  errors: number;
+  /** A shell, subagent, workflow or notebook call, or a write to a file that is not prose. */
+  heavy?: boolean;
+  /** Typed in plan mode, or it entered or left plan mode. */
+  plan?: boolean;
+}
 
-/** The session's first requests, for the model-fit note (ADR-0062 item 1). */
+/** The session's requests, for the model-fit note (ADR-0064 item 1). */
 export interface FitState {
   /** Requests finished: a later request was typed after them. */
   jobs: number;
-  /** How many of the first `FIT.jobs` finished requests were small. */
-  simple: number;
-  /** Whether every call in the first `FIT.jobs` requests ran on a top model. */
+  /** How many finished requests were chat or document work. Absent in a state file written before 0.3.1. */
+  light?: number;
+  /** Whether every call ran on a top model, up to the note's showing. */
   top: boolean;
-  /** What the first `FIT.jobs` requests cost at API prices, and what they would cost on `CHEAPER`. */
+  /** What the requests cost at API prices, and what they would cost on `CHEAPER`, up to the note's showing. */
   cost: number;
   cheaper: number;
   /** The request under way. */
@@ -188,6 +197,10 @@ function foldLines(s: SessionState, text: string): number {
   return n;
 }
 
+/** A user record that is a typed request, on any thread. */
+export const isRequest = (rec: TranscriptRecord, blocks = contentBlocks(rec)): boolean =>
+  rec.type === "user" && !blocks.some((b) => b.type === "tool_result") && Boolean(rec.timestamp) && typedByUser(rec, blocks);
+
 /** A request the user typed: not meta, and not a wrapped record such as <bash-input> or <command-name>. */
 function typedByUser(rec: TranscriptRecord, blocks: ReturnType<typeof contentBlocks>): boolean {
   if ((rec as { isMeta?: boolean }).isMeta) return false;
@@ -195,15 +208,23 @@ function typedByUser(rec: TranscriptRecord, blocks: ReturnType<typeof contentBlo
   return Boolean(text?.text?.trim()) && !text!.text!.trimStart().startsWith("<");
 }
 
-/** A small job: little written, few tool calls, none of them failed (ADR-0062 item 1). */
-export const isSimple = (j: Job): boolean => j.out <= FIT.maxOutput && j.calls <= FIT.maxCalls && j.errors === 0;
+/**
+ * Chat or document work: no heavy call, no failed call, and not planning (ADR-0064 items 2 and 3). The rule
+ * reads what the request did, never its wording.
+ */
+export const isLight = (j: Job): boolean => !j.heavy && !j.plan && j.errors === 0;
 
-const newJob = (): Job => ({ out: 0, calls: 0, errors: 0, turns: 0 });
+/** Whether one tool call makes its request heavy: see `HEAVY_TOOLS`, and a write to a file that is not prose. */
+const isHeavyCall = (name: string, input: Record<string, unknown>): boolean =>
+  HEAVY_TOOLS.has(name) || (EDIT_TOOLS.has(name) && !PROSE_FILE.test(String(input.file_path ?? "")));
+
+const newJob = (): Job => ({ errors: 0, turns: 0 });
+const newFit = (): FitState => ({ jobs: 0, light: 0, top: true, cost: 0, cheaper: 0 });
 
 /** The request under way on the main thread. */
 function fitJob(s: SessionState, rec: TranscriptRecord): Job | undefined {
   if (rec.isSidechain) return undefined;
-  const fit = (s.fit ??= { jobs: 0, simple: 0, top: true, cost: 0, cheaper: 0 });
+  const fit = (s.fit ??= newFit());
   return (fit.cur ??= newJob());
 }
 
@@ -215,12 +236,11 @@ function fitTurn(s: SessionState, rec: TranscriptRecord, firstOfMessage: boolean
   const job = fitJob(s, rec);
   if (!job) return;
   job.turns++;
-  // The model and the cost are judged on the first `FIT.jobs` requests only; later ones are just counted.
-  if (s.fit!.jobs >= FIT.jobs) return;
+  // The model and the cost are judged up to the note's showing; later requests are just counted.
+  if (s.modelNudge) return;
   if (real && !isTopTier(model)) s.fit!.top = false;
   const u = rec.message?.usage;
   if (!u || !firstOfMessage) return;
-  job.out += u.output_tokens ?? 0;
   const tokens = {
     input: u.input_tokens,
     output: u.output_tokens,
@@ -233,14 +253,15 @@ function fitTurn(s: SessionState, rec: TranscriptRecord, firstOfMessage: boolean
 
 /** A typed request closes the one before it. A request with no reply yet (typed twice, interrupted) is not one. */
 function fitNextJob(s: SessionState): void {
-  const fit = (s.fit ??= { jobs: 0, simple: 0, top: true, cost: 0, cheaper: 0 });
+  const fit = (s.fit ??= newFit());
   if (!fit.cur || fit.cur.turns === 0) return;
-  if (fit.jobs < FIT.jobs && isSimple(fit.cur)) fit.simple++;
+  if (isLight(fit.cur)) fit.light = (fit.light ?? 0) + 1;
   fit.jobs++;
   fit.cur = newJob();
 }
 
-function fold(s: SessionState, rec: TranscriptRecord): void {
+/** Fold one transcript record into the state. Exported so a replay can run the live rule over a past transcript. */
+export function fold(s: SessionState, rec: TranscriptRecord): void {
   const pending = (s.pending ??= {});
   if (rec.type === "api-request") {
     const effort = rec.params?.output_config?.effort;
@@ -270,7 +291,8 @@ function fold(s: SessionState, rec: TranscriptRecord): void {
       const input = (tu.input && typeof tu.input === "object" ? tu.input : {}) as Record<string, unknown>;
       const key = stateKey(tu.name, input);
       const job = fitJob(s, rec);
-      if (job) job.calls++;
+      if (job && isHeavyCall(tu.name, input)) job.heavy = true;
+      if (job && PLAN_TOOLS.has(tu.name)) job.plan = true;
       pending[tu.id] = key;
       const ids = Object.keys(pending);
       if (ids.length > MAX_PENDING) delete pending[ids[0]];
@@ -290,9 +312,13 @@ function fold(s: SessionState, rec: TranscriptRecord): void {
       delete pending[tr.tool_use_id];
       if (tr.is_error) touch(s.calls, key).errors++;
     }
-    if (!sawResult && rec.timestamp && typedByUser(rec, blocks)) {
+    if (!sawResult && isRequest(rec, blocks)) {
       s.userMessages = (s.userMessages ?? 0) + 1;
-      if (!rec.isSidechain) fitNextJob(s);
+      if (!rec.isSidechain) {
+        fitNextJob(s);
+        // Planning is not chat, however little it runs (ADR-0064 item 3). Older transcripts carry no mode.
+        if (rec.permissionMode === "plan") fitJob(s, rec)!.plan = true;
+      }
     }
   } else if (rec.type === "system" && rec.subtype === "compact_boundary") {
     // The context just fell, so the next note is due at the ratio again, not at 1.5 times the old size.

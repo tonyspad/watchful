@@ -3,6 +3,16 @@
 One entry per published version. An installed copy updates only when the version in
 `plugin/.claude-plugin/plugin.json` changes.
 
+## 0.3.1 (2026-12-16)
+
+Changed
+- The model note judges the whole session. It shows once, at any prompt from the sixth on, when every request
+  so far was chat or document work on a top model and a switch to Sonnet would pay back within 5 more
+  requests. Before, it looked only at the first 5 requests and counted them by size.
+- A request typed in plan mode never counts as chat.
+- Three showings in a row with no switch pause the note for 10 days. Before, they ended it for good.
+- The README lists what Watchful gives you as one numbered section.
+
 ## 0.3.0 (2026-12-16)
 
 Hardening before the first outside review, and the source in the open.

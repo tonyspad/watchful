@@ -27,7 +27,7 @@ import {
   recordHandoffNote,
   shouldRecommend,
 } from "./handoff.js";
-import { fitDue, fitMessage, fitStopped, recordFitFollowed, recordFitShown } from "./modelfit.js";
+import { fitDue, fitMessage, fitPaused, fitRequests, recordFitFollowed, recordFitShown } from "./modelfit.js";
 import { errorLine, MISSING_RE } from "../fixes/filemap.js";
 import { isOff } from "../off/index.js";
 import { momentFor, offerContext, offerMessage, skillMoment, takeOffer } from "../offers/index.js";
@@ -208,7 +208,7 @@ type HookResult = { flags: LiveFlag[] } & Note;
 
 /**
  * The note for this prompt, if any: the handoff recommendation, else the model-fit note, else one parked offer.
- * Never two (ADR-0042 item 3, ADR-0062 item 3).
+ * Never two (ADR-0042 item 3, ADR-0064 item 5).
  */
 async function promptNote(
   input: HookInput,
@@ -232,8 +232,8 @@ async function promptNote(
     });
     return { message: handoffMessage(s, baseline), context };
   }
-  // Shown to the user only: nothing is added to Claude's context, so the note costs no tokens (ADR-0062 item 3).
-  if (fitDue(s) && !(await fitStopped(home))) {
+  // Shown to the user only: nothing is added to Claude's context, so the note costs no tokens (ADR-0064 item 5).
+  if (fitDue(s) && !(await fitPaused(home))) {
     s.modelNudge = { ts: new Date().toISOString() };
     await recordFitShown(home, input.session_id);
     await audit.append("model-fit-shown", {
@@ -241,6 +241,7 @@ async function promptNote(
       cwd: input.cwd,
       model: s.model,
       effort: s.effort,
+      requests: fitRequests(s),
       cost: s.fit?.cost,
       cheaper: s.fit?.cheaper,
     });

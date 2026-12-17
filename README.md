@@ -5,20 +5,22 @@ people who build software by directing Claude. It reviews your sessions, names t
 tokens, and turns work you repeat into reusable skills. It runs inside Claude Code on your machine and has no
 server of its own.
 
-## What it does
+## What you get
 
 Watchful's notes appear in your session on their own, at no token cost. The reviews are optional.
 
-- **Keeps sessions affordable.** When a session grows large, a Watchful line says how much it re-sends on every
-  call, and Claude recommends a handoff note or a `/compact` instruction.
-- **Turns repeated work into skills.** When you repeat a routine, Watchful offers to make it a skill. You can
-  also run `/watchful:skill` right after the work.
-- **Shows your week in numbers.** Once a week: sessions and projects, how many sessions passed 200k tokens, how
-  many were open at once, which project used the most tokens, and the split by model.
-- **Reviews how you work with Claude, when you want it.** `/watchful:week` covers your last 7 days across
-  every project and `/watchful:review` covers the current session. Each review reports what went well, one
-  habit to change, and what to fix. A week review also checks your projects for risks, such as keys committed
-  to git or a project with no backup.
+1. **Lower token spend.** When a session grows large, Watchful says how much it re-sends on every call and
+   recommends a handoff note or a `/compact` instruction.
+2. **The right model for the job.** When a session is all chat or document work on a top model, Watchful shows
+   the cost so far, the cost on Sonnet, and what to type to switch.
+3. **Skills from work you repeat.** When you repeat a routine, Watchful offers to turn it into a skill. You
+   compare results with and without it, and keep it only if it wins.
+4. **Your week in numbers.** Once a week: sessions, projects, how many sessions passed 200k tokens, and token
+   use by project and model.
+5. **Better habits with Claude.** An optional review of your session or your week reports what went well, one
+   habit to change, and what to fix.
+6. **Safer projects.** A week review checks your projects for risks, such as keys committed to git or a
+   project with no backup.
 
 ## Install
 
@@ -125,6 +127,8 @@ To pause Watchful without removing it, run `/watchful:off`.
 - A week review run on Sonnet may omit its three closing lines.
 - It counts tokens per model. It cannot see your plan's usage limit, so it does not say how close you are.
 - Not yet tested by a second user on a fresh install.
+- The model note has not yet been scored on other users' sessions. It stays silent in a session that ran a
+  shell command, edited code, or was typed in plan mode.
 
 ## For platform teams
 

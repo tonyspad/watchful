@@ -13,7 +13,7 @@ const TABLE: [RegExp, Price][] = [
 ];
 const DEFAULT: Price = { input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5 };
 
-/** The models a note about model fit calls expensive (ADR-0062 item 1). */
+/** The models a note about model fit calls expensive (ADR-0064 item 1). */
 export const isTopTier = (model?: string): boolean => Boolean(model) && /fable-5|mythos-5|opus-/.test(model!);
 
 /** The model that note recommends for small jobs: its id for pricing, its name, and what `/model` takes. */

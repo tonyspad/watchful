@@ -15,7 +15,7 @@ import { CARRY, DEFAULT_THRESHOLDS } from "./thresholds.js";
 import { advance, loadState, saveState, stateKey } from "./state.js";
 import { isQuiet } from "../quiet/index.js";
 import { addBaselineSample, baselineTokens, handoffFile, handoffMessage, handoffPath, hasHandoffSkill, loadBaseline, noteTarget, recommendation, recordHandoffNote, shouldRecommend, } from "./handoff.js";
-import { fitDue, fitMessage, fitStopped, recordFitFollowed, recordFitShown } from "./modelfit.js";
+import { fitDue, fitMessage, fitPaused, fitRequests, recordFitFollowed, recordFitShown } from "./modelfit.js";
 import { errorLine, MISSING_RE } from "../fixes/filemap.js";
 import { isOff } from "../off/index.js";
 import { momentFor, offerContext, offerMessage, skillMoment, takeOffer } from "../offers/index.js";
@@ -157,7 +157,7 @@ export function evaluate(input, s) {
 }
 /**
  * The note for this prompt, if any: the handoff recommendation, else the model-fit note, else one parked offer.
- * Never two (ADR-0042 item 3, ADR-0062 item 3).
+ * Never two (ADR-0042 item 3, ADR-0064 item 5).
  */
 async function promptNote(input, s, home, bin, audit) {
     const baseline = baselineTokens(await loadBaseline(home));
@@ -175,8 +175,8 @@ async function promptNote(input, s, home, bin, audit) {
         });
         return { message: handoffMessage(s, baseline), context };
     }
-    // Shown to the user only: nothing is added to Claude's context, so the note costs no tokens (ADR-0062 item 3).
-    if (fitDue(s) && !(await fitStopped(home))) {
+    // Shown to the user only: nothing is added to Claude's context, so the note costs no tokens (ADR-0064 item 5).
+    if (fitDue(s) && !(await fitPaused(home))) {
         s.modelNudge = { ts: new Date().toISOString() };
         await recordFitShown(home, input.session_id);
         await audit.append("model-fit-shown", {
@@ -184,6 +184,7 @@ async function promptNote(input, s, home, bin, audit) {
             cwd: input.cwd,
             model: s.model,
             effort: s.effort,
+            requests: fitRequests(s),
             cost: s.fit?.cost,
             cheaper: s.fit?.cheaper,
         });

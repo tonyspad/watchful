@@ -12,7 +12,7 @@ import { contentBlocks, parseRecord } from "../transcript/index.js";
 import { writeAtomic } from "../util/fs.js";
 import { contextOf, toolKey } from "../model/session.js";
 import { CHEAPER, isTopTier, usd } from "../model/pricing.js";
-import { FIT } from "./thresholds.js";
+import { EDIT_TOOLS, HEAVY_TOOLS, PLAN_TOOLS, PROSE_FILE } from "./thresholds.js";
 /** How many distinct tool calls a session's state remembers. The least recently made is dropped first. */
 export const MAX_CALLS = 500;
 /**
@@ -124,6 +124,8 @@ function foldLines(s, text) {
     }
     return n;
 }
+/** A user record that is a typed request, on any thread. */
+export const isRequest = (rec, blocks = contentBlocks(rec)) => rec.type === "user" && !blocks.some((b) => b.type === "tool_result") && Boolean(rec.timestamp) && typedByUser(rec, blocks);
 /** A request the user typed: not meta, and not a wrapped record such as <bash-input> or <command-name>. */
 function typedByUser(rec, blocks) {
     if (rec.isMeta)
@@ -131,14 +133,20 @@ function typedByUser(rec, blocks) {
     const text = blocks.find((b) => b.type === "text");
     return Boolean(text?.text?.trim()) && !text.text.trimStart().startsWith("<");
 }
-/** A small job: little written, few tool calls, none of them failed (ADR-0062 item 1). */
-export const isSimple = (j) => j.out <= FIT.maxOutput && j.calls <= FIT.maxCalls && j.errors === 0;
-const newJob = () => ({ out: 0, calls: 0, errors: 0, turns: 0 });
+/**
+ * Chat or document work: no heavy call, no failed call, and not planning (ADR-0064 items 2 and 3). The rule
+ * reads what the request did, never its wording.
+ */
+export const isLight = (j) => !j.heavy && !j.plan && j.errors === 0;
+/** Whether one tool call makes its request heavy: see `HEAVY_TOOLS`, and a write to a file that is not prose. */
+const isHeavyCall = (name, input) => HEAVY_TOOLS.has(name) || (EDIT_TOOLS.has(name) && !PROSE_FILE.test(String(input.file_path ?? "")));
+const newJob = () => ({ errors: 0, turns: 0 });
+const newFit = () => ({ jobs: 0, light: 0, top: true, cost: 0, cheaper: 0 });
 /** The request under way on the main thread. */
 function fitJob(s, rec) {
     if (rec.isSidechain)
         return undefined;
-    const fit = (s.fit ??= { jobs: 0, simple: 0, top: true, cost: 0, cheaper: 0 });
+    const fit = (s.fit ??= newFit());
     return (fit.cur ??= newJob());
 }
 /** One assistant record's share of the request under way: its model, and its usage counted once per message. */
@@ -151,15 +159,14 @@ function fitTurn(s, rec, firstOfMessage) {
     if (!job)
         return;
     job.turns++;
-    // The model and the cost are judged on the first `FIT.jobs` requests only; later ones are just counted.
-    if (s.fit.jobs >= FIT.jobs)
+    // The model and the cost are judged up to the note's showing; later requests are just counted.
+    if (s.modelNudge)
         return;
     if (real && !isTopTier(model))
         s.fit.top = false;
     const u = rec.message?.usage;
     if (!u || !firstOfMessage)
         return;
-    job.out += u.output_tokens ?? 0;
     const tokens = {
         input: u.input_tokens,
         output: u.output_tokens,
@@ -171,15 +178,16 @@ function fitTurn(s, rec, firstOfMessage) {
 }
 /** A typed request closes the one before it. A request with no reply yet (typed twice, interrupted) is not one. */
 function fitNextJob(s) {
-    const fit = (s.fit ??= { jobs: 0, simple: 0, top: true, cost: 0, cheaper: 0 });
+    const fit = (s.fit ??= newFit());
     if (!fit.cur || fit.cur.turns === 0)
         return;
-    if (fit.jobs < FIT.jobs && isSimple(fit.cur))
-        fit.simple++;
+    if (isLight(fit.cur))
+        fit.light = (fit.light ?? 0) + 1;
     fit.jobs++;
     fit.cur = newJob();
 }
-function fold(s, rec) {
+/** Fold one transcript record into the state. Exported so a replay can run the live rule over a past transcript. */
+export function fold(s, rec) {
     const pending = (s.pending ??= {});
     if (rec.type === "api-request") {
         const effort = rec.params?.output_config?.effort;
@@ -215,8 +223,10 @@ function fold(s, rec) {
             const input = (tu.input && typeof tu.input === "object" ? tu.input : {});
             const key = stateKey(tu.name, input);
             const job = fitJob(s, rec);
-            if (job)
-                job.calls++;
+            if (job && isHeavyCall(tu.name, input))
+                job.heavy = true;
+            if (job && PLAN_TOOLS.has(tu.name))
+                job.plan = true;
             pending[tu.id] = key;
             const ids = Object.keys(pending);
             if (ids.length > MAX_PENDING)
@@ -242,10 +252,14 @@ function fold(s, rec) {
             if (tr.is_error)
                 touch(s.calls, key).errors++;
         }
-        if (!sawResult && rec.timestamp && typedByUser(rec, blocks)) {
+        if (!sawResult && isRequest(rec, blocks)) {
             s.userMessages = (s.userMessages ?? 0) + 1;
-            if (!rec.isSidechain)
+            if (!rec.isSidechain) {
                 fitNextJob(s);
+                // Planning is not chat, however little it runs (ADR-0064 item 3). Older transcripts carry no mode.
+                if (rec.permissionMode === "plan")
+                    fitJob(s, rec).plan = true;
+            }
         }
     }
     else if (rec.type === "system" && rec.subtype === "compact_boundary") {

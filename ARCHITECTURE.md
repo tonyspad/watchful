@@ -152,7 +152,8 @@ there is no configuration file yet.
 | `HANDOFF` | `src/hook/handoff.ts` | When the handoff recommendation fires: 2.5 times the fresh-session context, and again only after 1.5 times more growth. |
 | `DEFAULT_THRESHOLDS` | `src/hook/thresholds.ts` | When a call is flagged in the activity log: the same input failing 3 times, repeated 4 times, or a result over 50,000 bytes. |
 | `CARRY` | `src/hook/thresholds.ts` | The one flag for a long, heavy session: 300,000 tokens of context and 200 turns. |
-| `FIT` | `src/hook/thresholds.ts` | When the model-fit note fires: the first 5 requests each within 1,500 output tokens and 3 tool calls. |
+| `FIT` | `src/hook/thresholds.ts` | When the model-fit note fires: 5 or more requests, all chat or document work on a top model, and a switch that pays back within 5 more requests. Three ignored showings pause it for 10 days. |
+| `HEAVY_TOOLS`, `PLAN_TOOLS`, `EDIT_TOOLS`, `PROSE_FILE` | `src/hook/thresholds.ts` | What the model-fit note counts as more than chat or document work: a shell, subagent, workflow or notebook call, planning, or a write to a file that is not prose. |
 | `CHEAPER` | `src/model/pricing.ts` | The model the model-fit note compares against. |
 | `RESUME_WINDOW_MS` | `src/hook/resume.ts` | How fresh a handoff note must be to be offered after `/clear`: 30 minutes. |
 | `START_WINDOW_MS` | `src/hook/resume.ts` | The same for a new session: 1 day. |
