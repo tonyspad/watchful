@@ -66,7 +66,7 @@ Then start a new session, as in step 3. To update later: `claude plugin marketpl
 | `git clone` prints nothing and makes no folder, or `xcrun: error: unable to exec ... (Exec format error)` | An empty or damaged `git` file sits early in your `PATH`, often `/usr/local/bin/git` left by a failed update. | Run `ls -l "$(command -v git)"`. If its size is 0, move it aside: `sudo mv /usr/local/bin/git /usr/local/bin/git.broken`. On a Mac without developer tools, run `xcode-select --install` first. |
 | `EPERM` on a file in `~/.claude/plugins` | The command ran inside Claude's sandbox. | Run the install in your own terminal, or type the `/plugin` command in the session yourself. |
 | A certificate or TLS error | Your company inspects HTTPS traffic with its own certificate. | Ask IT for the certificate file and set `NODE_EXTRA_CA_CERTS` to its path before you start `claude`. |
-| `marketplace ... already exists` | You added the other catalog before. Both are named `watchful`. | `claude plugin marketplace remove watchful`, then add the one you want. |
+| `Cannot add marketplace "watchful": its source doesn't match` | You added the other catalog before. Both are named `watchful`. | `claude plugin marketplace remove watchful`, then add the one you want. |
 | Nothing above works, or GitHub downloads are blocked | | The last resort: on https://github.com/tonyspad/watchful choose Code, then Download ZIP. Unzip it to a folder you will keep, such as `~/watchful-plugin`. Run `claude plugin marketplace add ~/watchful-plugin`, then `claude plugin install watchful@watchful`. Claude Code reads the plugin from that folder, so moving or deleting it breaks the install, and updating means downloading again. |
 
 ### Managed work laptops

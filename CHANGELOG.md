@@ -3,6 +3,11 @@
 One entry per published version. An installed copy updates only when the version in
 `plugin/.claude-plugin/plugin.json` changes.
 
+## 0.3.3 (2026-12-18)
+
+Fixed
+- The troubleshooting row for adding both catalogs quotes the message Claude Code really prints.
+
 ## 0.3.2 (2026-12-18)
 
 Easier install on a work laptop.

@@ -8,8 +8,8 @@
       "description": "Reviews your Claude Code sessions and suggests improvements. Runs on your machine.",
       "source": {
         "source": "archive",
-        "url": "https://github.com/tonyspad/watchful/releases/download/v0.3.2/watchful-0.3.2.zip",
-        "sha256": "ad7d113873a5b5e9de5d8fed1a017e38132b3f680dc9a84918055d072235d6c3"
+        "url": "https://github.com/tonyspad/watchful/releases/download/v0.3.3/watchful-0.3.3.zip",
+        "sha256": "9726aa4ab5c99bfa3d5f805b20e6ecdf92ed03bc8fe2dfefbc2abb9fcf3fb68e"
       }
     }
   ]
