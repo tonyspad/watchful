@@ -24,17 +24,60 @@ Watchful's notes appear in your session on their own, at no token cost. The revi
 
 ## Install
 
-1. Check the requirements. In a terminal, `node --version` should report 20 or later and `claude --version`
-   2.1.275 or later. Without Node.js, Watchful shows one notice a day at session start and does nothing else.
+1. Check the requirements. Paste this into a terminal:
+
+   ```
+   claude --version; node --version; git --version
+   g="$(command -v git)"; [ -n "$g" ] && [ -s "$g" ] || echo "git is missing or an empty file ($g): see If the install fails"
+   ```
+   You need Claude Code 2.1.275 or later (2.1.292 for the terminal command in step 2), Node.js 20 or later, and
+   a `git` that prints a version. Without Node.js, Watchful shows one notice a day at session start and does
+   nothing else. If git is broken or missing, use [Install without git](#install-without-git).
 2. Paste this into a Claude Code session:
 
    ```
    /plugin install watchful --marketplace tonyspad/watchful
    ```
-   Or in a terminal: `claude plugin install watchful --marketplace tonyspad/watchful`
+   Or in your own terminal: `claude plugin install watchful --marketplace tonyspad/watchful`
+
+   Type it yourself. Don't ask Claude to run it for you: Claude's command sandbox blocks writes to
+   `~/.claude/plugins`, and the install fails with `EPERM`.
 3. Start a new session. The first session opens with a message that begins "Watchful is on".
 
 Watchful installs at the user level, so it is active in every project: the terminal, the desktop app and VS Code.
+
+### Install without git
+
+This route downloads a zip of the plugin over HTTPS and never runs git. In your own terminal:
+
+```
+claude plugin marketplace add https://raw.githubusercontent.com/tonyspad/watchful/main/.claude-plugin/nogit/marketplace.json
+claude plugin install watchful@watchful
+```
+
+Then start a new session, as in step 3. To update later: `claude plugin marketplace update watchful`, then
+`claude plugin update watchful@watchful`.
+
+### If the install fails
+
+| What you see | What it means | What to do |
+|---|---|---|
+| `can't tell whether a git template changes how that address is reached` or `Git stopped before it finished reading init.templateDir` | git is broken or missing. The message names a git setting, but the setting is rarely the cause. | Run `git --version` and `type -a git`. Fix git (next rows), or use [Install without git](#install-without-git). |
+| `git clone` prints nothing and makes no folder, or `xcrun: error: unable to exec ... (Exec format error)` | An empty or damaged `git` file sits early in your `PATH`, often `/usr/local/bin/git` left by a failed update. | Run `ls -l "$(command -v git)"`. If its size is 0, move it aside: `sudo mv /usr/local/bin/git /usr/local/bin/git.broken`. On a Mac without developer tools, run `xcode-select --install` first. |
+| `EPERM` on a file in `~/.claude/plugins` | The command ran inside Claude's sandbox. | Run the install in your own terminal, or type the `/plugin` command in the session yourself. |
+| A certificate or TLS error | Your company inspects HTTPS traffic with its own certificate. | Ask IT for the certificate file and set `NODE_EXTRA_CA_CERTS` to its path before you start `claude`. |
+| `marketplace ... already exists` | You added the other catalog before. Both are named `watchful`. | `claude plugin marketplace remove watchful`, then add the one you want. |
+| Nothing above works, or GitHub downloads are blocked | | The last resort: on https://github.com/tonyspad/watchful choose Code, then Download ZIP. Unzip it to a folder you will keep, such as `~/watchful-plugin`. Run `claude plugin marketplace add ~/watchful-plugin`, then `claude plugin install watchful@watchful`. Claude Code reads the plugin from that folder, so moving or deleting it breaks the install, and updating means downloading again. |
+
+### Managed work laptops
+
+- **Run installs in your own terminal.** See the `EPERM` row above.
+- **HTTPS inspection.** If your company inspects traffic, git, Node and Claude Code all need its certificate.
+  `NODE_EXTRA_CA_CERTS` covers Claude Code and Node; git reads its own settings (`http.sslCAInfo`).
+- **Org-managed settings.** Your platform team can install Watchful for everyone, pinned to a commit they
+  reviewed, and can allow or block plugin hooks. See [For platform teams](#for-platform-teams).
+- **What to send your platform team:** the link to [For platform teams](#for-platform-teams), plus
+  `SECURITY.md`.
 
 ## Your first week
 
@@ -114,6 +157,7 @@ This disables Watchful. The following remain until you delete them:
 - Skills it installed for you, in `~/.claude/skills/` or a project's `.claude/skills/`.
 - Rules you approved in a project's `CLAUDE.md`. Run `/watchful:undo` before you uninstall to remove them.
 - A cached copy in `~/.claude/plugins/cache/watchful`.
+- The folder you unzipped, if you used the Download ZIP route.
 
 To pause Watchful without removing it, run `/watchful:off`.
 
@@ -140,6 +184,20 @@ that runs (`plugin/lib/`), and three pages written for you.
 | `SECURITY.md` | What Watchful can read, write, run and send, and its known limits. |
 | `ARCHITECTURE.md` | The hooks, every note that can enter Claude's context with its size, the code map, and the table of tunables. |
 | `CONTRIBUTING.md` | Building, testing and changing it. |
+
+**At a glance.** Each line is detailed in `SECURITY.md`.
+
+- **Network:** none. No network module is imported and nothing calls `fetch`. `test/capabilities.test.ts` fails if
+  that changes.
+- **Runtime dependencies:** none. `package.json` lists development tools only.
+- **Hooks:** five, shipped in `plugin/hooks/hooks.json` and removed with the plugin. None blocks a tool call or a
+  prompt. Watchful adds no hooks to any settings file.
+- **Writes outside `~/.watchful/`:** only on the user's yes (a `CLAUDE.md` rule, `permissions.ask` entries in
+  `~/.claude/settings.json`, one project setting), each reversed by `/watchful:undo`. One exception, told to the
+  user: handoff notes Claude wrote in a project's `.scratch/` folder move to `~/.watchful/trash/` after 7 days,
+  unless git tracks them.
+- **Programs it starts:** read-only `git` commands, and one detached copy of itself for a daily scan.
+- **Turn it off:** `/watchful:off` for one user, or uninstall (see [Remove it](#remove-it)).
 
 **Verify what you install.** The compiled copy is built from the source in the same commit:
 

@@ -3,6 +3,19 @@
 One entry per published version. An installed copy updates only when the version in
 `plugin/.claude-plugin/plugin.json` changes.
 
+## 0.3.2 (2026-12-18)
+
+Easier install on a work laptop.
+
+Added
+- An install that needs no git: a catalog fetched over HTTPS that installs a zip of the plugin, attached to each
+  GitHub release (README, "Install without git").
+- A requirements check to paste before installing. It names git, and the 2.1.292 minimum for the terminal
+  command.
+- "If the install fails": the misleading `init.templateDir` error, an empty `git` file early in `PATH`, `EPERM`
+  inside Claude's sandbox, certificate errors, and a Download ZIP route as the last resort.
+- "Managed work laptops", and a one-glance list for platform teams of what Watchful reads, writes, runs and sends.
+
 ## 0.3.1 (2026-12-16)
 
 Changed

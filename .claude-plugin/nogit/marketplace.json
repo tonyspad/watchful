@@ -1,0 +1,16 @@
+{
+  "name": "watchful",
+  "description": "Watchful: a coach for how you work with Claude Code. This catalog installs without git.",
+  "owner": { "name": "tonyspad" },
+  "plugins": [
+    {
+      "name": "watchful",
+      "description": "Reviews your Claude Code sessions and suggests improvements. Runs on your machine.",
+      "source": {
+        "source": "archive",
+        "url": "https://github.com/tonyspad/watchful/releases/download/v0.3.2/watchful-0.3.2.zip",
+        "sha256": "ad7d113873a5b5e9de5d8fed1a017e38132b3f680dc9a84918055d072235d6c3"
+      }
+    }
+  ]
+}
