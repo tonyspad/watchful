@@ -24,6 +24,9 @@ Watchful's notes appear in your session on their own, at no token cost. The revi
 
 ## Install
 
+**You need Node.js 20 or later.** Claude Code runs without it, so many machines don't have it. Watchful does nothing
+until Node is installed: get the LTS from https://nodejs.org, then start a new session.
+
 1. Check the requirements. Paste this into a terminal:
 
    ```
@@ -67,6 +70,7 @@ Then start a new session, as in step 3. To update later: `claude plugin marketpl
 | `EPERM` on a file in `~/.claude/plugins` | The command ran inside Claude's sandbox. | Run the install in your own terminal, or type the `/plugin` command in the session yourself. |
 | A certificate or TLS error | Your company inspects HTTPS traffic with its own certificate. | Ask IT for the certificate file and set `NODE_EXTRA_CA_CERTS` to its path before you start `claude`. |
 | `Cannot add marketplace "watchful": its source doesn't match` | You added the other catalog before. Both are named `watchful`. | `claude plugin marketplace remove watchful`, then add the one you want. |
+| `Watchful needs Node.js 20 or later, and none was found` | Watchful found no `node`. It looks on the `PATH` Claude Code passes to commands, then in `/opt/homebrew/bin` and `/usr/local/bin`. | Run `node --version` in your own terminal. If it prints nothing, install the LTS from https://nodejs.org. If it works there but not in Claude Code, your Node comes from a version manager (nvm, Volta, fnm, asdf) that only sets the `PATH` of interactive shells: install Node from nodejs.org as well. Then start a new session. |
 | Nothing above works, or GitHub downloads are blocked | | The last resort: on https://github.com/tonyspad/watchful choose Code, then Download ZIP. Unzip it to a folder you will keep, such as `~/watchful-plugin`. Run `claude plugin marketplace add ~/watchful-plugin`, then `claude plugin install watchful@watchful`. Claude Code reads the plugin from that folder, so moving or deleting it breaks the install, and updating means downloading again. |
 
 ### Managed work laptops

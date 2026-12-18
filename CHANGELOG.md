@@ -3,6 +3,12 @@
 One entry per published version. An installed copy updates only when the version in
 `plugin/.claude-plugin/plugin.json` changes.
 
+## 0.3.4 (2026-12-18)
+
+Changed
+- The README's install section opens with the Node.js 20 requirement, and the troubleshooting table explains
+  the "needs Node.js" message.
+
 ## 0.3.3 (2026-12-18)
 
 Fixed

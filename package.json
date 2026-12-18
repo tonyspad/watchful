@@ -1,6 +1,6 @@
 {
   "name": "watchful",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "private": true,
   "license": "MIT",
   "description": "Helps you get better at building with Claude Code: reviews your sessions, turns repeated work into skills, and keeps token spend down. Runs on your machine.",
